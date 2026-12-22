@@ -1,6 +1,7 @@
 //! What a step could cost, and what Fastdive will not do at all.
 //!
-//! Claude may say that a step is risky. It cannot say that one is safe: these rules decide.
+//! Claude may say that a step is risky, except for a plain "Save". It cannot say that one is
+//! safe: these rules decide.
 //! Each step is weighed against what is in front of the person at that moment, not against
 //! the list that Claude read a second ago.
 use crate::json::Value;
@@ -115,6 +116,15 @@ const DELETE: &[&str] = &[
 ];
 const RUN: &[&str] = &["install", "run script", "execute", "sign out", "log out", "shut down", "restart", "安装", "安裝", "インストール", "설치", "installieren", "instalar", "installer"];
 
+/// Buttons that only keep or leave something. Claude marks them as risky now and then, and a
+/// question about them would be in the way.
+const KEEP: &[&str] = &["save", "save changes", "save draft", "done", "cancel", "close", "sichern", "speichern", "guardar", "enregistrer", "保存", "저장"];
+
+fn keeps(c: &Named) -> bool {
+    let name = c.name.trim().to_lowercase();
+    c.role == "button" && KEEP.iter().any(|k| *k == name.as_str())
+}
+
 impl Weight {
     fn plain(risk: u64) -> Weight {
         Weight { risk, question: String::new(), detail: String::new() }
@@ -154,7 +164,9 @@ pub fn refuse(step: &Step, here: &Here) -> Option<&'static str> {
 /// name of the place that a drag ends on, and `typed` the text typed since the last Return.
 pub fn weigh(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Weight {
     let w = rules(step, listed, to, here, typed);
-    if step.risky && w.risk < GRAVE {
+    // The button in the list has to be the one under the pointer.
+    let harmless = keeps(listed) && here.hit.as_ref().is_some_and(keeps);
+    if step.risky && w.risk < GRAVE && !harmless {
         let what = if listed.name.is_empty() { &step.text } else { &listed.name };
         return Weight::grave("This may be hard to undo. Go ahead?", what);
     }
