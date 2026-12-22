@@ -97,9 +97,9 @@ pub enum Nod {
 /// Whether the words only show that the person listens.
 pub fn nod(text: &str) -> Nod {
     let words = name::words(text);
-    let hum = |w: &String| matches!(w.as_str(), "hmm" | "hm" | "mm" | "mhm" | "uh" | "huh" | "ah" | "oh" | "um" | "wow" | "wah");
+    let hum = |w: &String| matches!(w.as_str(), "hmm" | "hm" | "mm" | "uh" | "ah" | "oh" | "um" | "wow" | "wah");
     let yes = |w: &String| {
-        matches!(w.as_str(), "ok" | "okay" | "yeah" | "yes" | "yep" | "right" | "sure" | "nice" | "cool" | "great" | "good" | "alright" | "got" | "it" | "i" | "see"
+        matches!(w.as_str(), "ok" | "okay" | "mhm" | "huh" | "yeah" | "yes" | "yep" | "right" | "sure" | "nice" | "cool" | "great" | "good" | "alright" | "got" | "it" | "i" | "see"
             | "haan" | "haa" | "han" | "ha" | "acha" | "achha" | "accha" | "theek" | "thik" | "hai" | "sahi" | "हाँ" | "अच्छा" | "ठीक" | "है")
     };
     if words.is_empty() || words.len() > 3 {
@@ -203,14 +203,23 @@ fn sound(word: &str) -> String {
     out
 }
 
+/// Whether a text in the letters of English is Hindi, also when half of its words are English.
+pub fn is_hindi(text: &str) -> bool {
+    let words = name::words(text);
+    let hindi = words.iter().filter(|w| {
+        matches!(w.as_str(), "hai" | "hain" | "hoon" | "hun" | "ho" | "tha" | "thi" | "karo" | "kardo" | "kar" | "karu" | "karta" | "karti" | "kholo" | "likho" | "dikhao" | "bhejo" | "banao"
+            | "isko" | "usko" | "mujhe" | "tumhara" | "mera" | "aur" | "wala" | "wali" | "yaar" | "bhar" | "batao" | "ka" | "ki" | "ke" | "ko" | "mein" | "nahi" | "nahin" | "kya" | "kyunki" | "haan" | "ye" | "yeh"
+            | "abhi" | "bhi" | "toh" | "maine" | "gaya" | "gayi" | "dekhta" | "dekho" | "achha" | "accha" | "theek")
+    });
+    hindi.count() * 6 > words.len()
+}
+
 /// What it may say at once when a job turns out to be long, in the person's words.
 pub fn on_it(ask: &str) -> &'static str {
-    let words = name::words(ask);
-    let hindi = |w: &String| matches!(w.as_str(), "hai" | "karo" | "kardo" | "kar" | "kholo" | "likho" | "dikhao" | "bhejo" | "banao" | "isko" | "mujhe" | "aur" | "wala" | "yaar" | "bhar" | "batao" | "ka" | "ki" | "ke");
     let english = |w: &String| matches!(w.as_str(), "the" | "to" | "this" | "that" | "it" | "and" | "my" | "with" | "please");
-    if words.iter().any(hindi) {
+    if is_hindi(ask) {
         "Dekhta hoon."
-    } else if words.iter().any(english) {
+    } else if name::words(ask).iter().any(english) {
         "On it."
     } else {
         ""

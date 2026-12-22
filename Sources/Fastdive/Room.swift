@@ -1,17 +1,33 @@
+import AudioToolbox
 import CoreAudio
 import Foundation
 
 /// Whether other voices than the person's may be in the room: a call, or a film on the speakers.
 enum Room {
     static var isShared: Bool {
-        let others = processes().filter { get($0, kAudioProcessPropertyPID, pid_t(0)) != getpid() && !isSystem($0) }
-        if others.contains(where: { get($0, kAudioProcessPropertyIsRunningInput, UInt32(0)) != 0 }) { return true }
-        return speakersAreOpen && others.contains { get($0, kAudioProcessPropertyIsRunningOutput, UInt32(0)) != 0 }
+        isInCall || (speakersAreOpen && others.contains { get($0, kAudioProcessPropertyIsRunningOutput, UInt32(0)) != 0 })
+    }
+
+    /// Another app listens to the microphone, so other people may hear what is said here.
+    static var isInCall: Bool { others.contains { get($0, kAudioProcessPropertyIsRunningInput, UInt32(0)) != 0 } }
+
+    /// Whether anybody could hear Fastdive speak: there is a sound output, and it is turned up.
+    static var isAudible: Bool {
+        let volume = get(output, kAudioHardwareServiceDeviceProperty_VirtualMainVolume, Float32(1), kAudioObjectPropertyScopeOutput)
+        return output != 0 && get(output, kAudioDevicePropertyMute, UInt32(0), kAudioObjectPropertyScopeOutput) == 0 && volume > 0
+    }
+
+    private static var others: [AudioObjectID] {
+        processes().filter { get($0, kAudioProcessPropertyPID, pid_t(0)) != getpid() && !isSystem($0) }
+    }
+
+    private static var output: AudioObjectID {
+        return get(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(0))
     }
 
     /// The sound goes to speakers. What plays in headphones reaches no microphone.
     private static var speakersAreOpen: Bool {
-        let device = get(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, AudioObjectID(0))
+        let device = output
         let transport = get(device, kAudioDevicePropertyTransportType, UInt32(0))
         if transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE { return false }
         // The headphone socket of a Mac is another source of its own device.

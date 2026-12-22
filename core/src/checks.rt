@@ -144,7 +144,7 @@ fn a_pause_is_not_always_the_end() -> bool {
 }
 
 fn nods_and_hushes_are_heard() -> bool {
-    ["Hmm.", "uh huh", "oh"].iter().all(|s| talk::nod(s) == Nod::Hum) && ["Okay.", "haan theek hai", "Got it", "oh nice", "yes"].iter().all(|s| talk::nod(s) == Nod::Yes)
+    ["Hmm.", "uh", "oh wow"].iter().all(|s| talk::nod(s) == Nod::Hum) && ["Okay.", "uh huh", "haan theek hai", "Got it", "oh nice", "yes"].iter().all(|s| talk::nod(s) == Nod::Yes)
         && ["", "okay open it", "no", "haan bhej do", "that is good to know, thanks"].iter().all(|s| talk::nod(s) == Nod::No)
         && ["Stop.", "design stop", "ruko", "ok bas", "that is enough", "रुको।"].iter().all(|s| talk::is_hush(s))
         && !["don’t stop", "stop the timer", "ruko mat", "", "tell me where the next bus will stop"].iter().any(|s| talk::is_hush(s))

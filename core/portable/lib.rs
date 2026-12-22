@@ -115,6 +115,43 @@ pub unsafe extern "C" fn fd_objects(text: *const u8, len: usize) -> i32 {
     }
 }
 
+/// Whether the person clearly has more to say, so that a pause is only a breath.
+#[no_mangle]
+pub unsafe extern "C" fn fd_unfinished(text: *const u8, len: usize) -> bool {
+    std::str::from_utf8(slice(text, len)).is_ok_and(talk::is_open)
+}
+
+/// Whether the words only show that the person listens: 1 is "hmm", 2 is "okay".
+#[no_mangle]
+pub unsafe extern "C" fn fd_nods(text: *const u8, len: usize) -> i32 {
+    match std::str::from_utf8(slice(text, len)).map(talk::nod) {
+        Ok(talk::Nod::Hum) => 1,
+        Ok(talk::Nod::Yes) => 2,
+        _ => 0,
+    }
+}
+
+/// Whether the person wants it to be quiet.
+#[no_mangle]
+pub unsafe extern "C" fn fd_hushes(text: *const u8, len: usize) -> bool {
+    std::str::from_utf8(slice(text, len)).is_ok_and(talk::is_hush)
+}
+
+/// Whether a text in the letters of English is Hindi.
+#[no_mangle]
+pub unsafe extern "C" fn fd_hindi(text: *const u8, len: usize) -> bool {
+    std::str::from_utf8(slice(text, len)).is_ok_and(talk::is_hindi)
+}
+
+/// The byte where the person's own words start in what was heard while it said `own` itself.
+#[no_mangle]
+pub unsafe extern "C" fn fd_after_own(text: *const u8, len: usize, own: *const u8, own_len: usize) -> usize {
+    match (std::str::from_utf8(slice(text, len)), std::str::from_utf8(slice(own, own_len))) {
+        (Ok(text), Ok(own)) => talk::after_own(text, own),
+        _ => 0,
+    }
+}
+
 /// Milliseconds that the pointer takes from one point to another.
 #[no_mangle]
 pub extern "C" fn fd_glide_time(x0: f64, y0: f64, x1: f64, y1: f64) -> u64 {

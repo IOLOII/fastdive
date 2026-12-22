@@ -19,16 +19,20 @@ final class Voice {
     /// What is in the way, in words for the person.
     private(set) var problem: String?
 
-    /// When the utterance began, which `onWords` and `onEnd` are about.
+    /// When the utterance began, which `onWords` and `onEnd` are about, and its last sound of a voice.
     @ObservationIgnored private(set) var began = Date()
+    @ObservationIgnored private(set) var sounded = Date()
     /// The shortcut is held down, so a pause is not the end.
     @ObservationIgnored var held = false
+    /// Somebody begins to speak.
+    @ObservationIgnored var onStart: (() -> Void)?
     /// All words so far. The last ones can still change.
     @ObservationIgnored var onWords: ((String) -> Void)?
     /// All words, once the person is quiet. They can be none.
     @ObservationIgnored var onEnd: ((String) -> Void)?
     @ObservationIgnored var onProblem: ((String) -> Void)?
 
+    @ObservationIgnored let echo = Echo()
     @ObservationIgnored private var language: Locale?
     @ObservationIgnored private var format: AVAudioFormat?
     @ObservationIgnored private var preparing = false
@@ -107,7 +111,7 @@ final class Voice {
             Task { await prepare() }
             return report("macOS is still getting its speech model. Try again in a minute.")
         }
-        let ear = Ear(format: format)
+        let ear = Ear(format: format, echo: echo)
         ear.onSound = { [weak self] in self?.listen(to: $0) }
         ear.onLevel = { [weak self] in self?.hear($0, $1) }
         ear.onDead = { [weak self] in self?.next() }
@@ -159,10 +163,11 @@ final class Voice {
 
     // MARK: An utterance
 
-    /// Listens from now on, without waiting for a voice.
-    func begin() {
+    /// Listens from now on, without waiting for a voice. After `patience` seconds of silence
+    /// nobody answers.
+    func begin(patience: Double = 7) {
         drop()
-        asked = true
+        asked = patience
         ear?.begin()
     }
 
@@ -180,27 +185,29 @@ final class Voice {
 
     /// Forgets what is being said.
     func drop() {
-        asked = false
+        asked = nil
         ear?.end()
         now?.drop()
         now = nil
         (live, level) = (false, 0)
     }
 
-    @ObservationIgnored private var asked = false
+    @ObservationIgnored private var asked: Double?
 
     private func listen(to sound: AsyncStream<AnalyzerInput>) {
         guard open, let language else { return }
         now?.drop()
-        let u = Utterance(Self.transcriber(language), sound, names: names, asked: asked)
-        asked = false
+        let u = Utterance(Self.transcriber(language), sound, names: names, patience: asked)
+        let invited = asked != nil
+        asked = nil
         u.onWords = { [weak self, unowned u] in
             guard let self, self.now === u else { return }
             self.onWords?($0)
         }
         now = u
-        began = Date()
+        (began, sounded) = (Date(), Date())
         live = true
+        if !invited { onStart?() }
         Task {
             while now === u {
                 try? await Task.sleep(for: .milliseconds(30))
@@ -213,7 +220,10 @@ final class Voice {
         if loud, problem != nil { problem = nil }
         guard let now else { return }
         self.level = level
-        if loud { now.voiced() }
+        if loud {
+            now.voiced()
+            sounded = Date()
+        }
     }
 
     fileprivate static func transcriber(_ locale: Locale) -> SpeechTranscriber {
@@ -230,16 +240,16 @@ private final class Utterance {
 
     private let analyzer: SpeechAnalyzer
     private var reading: Task<Void, Never>?
-    /// The person was asked to speak, so silence at the start is patience and not an end.
-    private let asked: Bool
+    /// The person was asked to speak, so silence at the start is not an end for this long.
+    private let patience: Double?
     private let start = Date()
     private var spoke = false
     private var sounded = Date()
     private var changed = Date()
 
-    init(_ transcriber: SpeechTranscriber, _ sound: AsyncStream<AnalyzerInput>, names: [String], asked: Bool) {
-        self.asked = asked
-        spoke = !asked
+    init(_ transcriber: SpeechTranscriber, _ sound: AsyncStream<AnalyzerInput>, names: [String], patience: Double?) {
+        self.patience = patience
+        spoke = patience == nil
         analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
         reading = Task { [analyzer] in
             let context = AnalysisContext()
@@ -270,7 +280,7 @@ private final class Utterance {
     /// Whether the person is done. The recognizer writes its last words only when it is told
     /// that the sound has ended, so no words yet does not mean that nothing was said.
     var over: Bool {
-        guard spoke else { return Date().timeIntervalSince(start) > 7 }
+        guard spoke else { return Date().timeIntervalSince(start) > patience ?? 0 }
         if Date().timeIntervalSince(sounded) > 0.45 { return true }
         // Only the room still makes a noise.
         return !text.isEmpty && Date().timeIntervalSince(changed) > 2.5

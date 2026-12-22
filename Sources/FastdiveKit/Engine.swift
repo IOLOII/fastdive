@@ -107,6 +107,44 @@ public enum Name {
     }
 }
 
+/// How a conversation goes. See `core/src/talk.rt`.
+public enum Talk {
+    /// Whether the person clearly has more to say, so that a pause is only a breath.
+    public static func isUnfinished(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { fd_unfinished($0.baseAddress, $0.count) }
+    }
+
+    /// `hum` never asks for anything. `yes` means "go on" while Fastdive speaks, and else it can be an answer.
+    public enum Nod: Int32 { case none, hum, yes }
+
+    public static func nod(_ text: String) -> Nod {
+        var text = text
+        return text.withUTF8 { Nod(rawValue: fd_nods($0.baseAddress, $0.count)) ?? .none }
+    }
+
+    /// Whether the person wants Fastdive to be quiet.
+    public static func isHush(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { fd_hushes($0.baseAddress, $0.count) }
+    }
+
+    /// Whether a text in the letters of English is Hindi, also when half of its words are English.
+    public static func isHindi(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { fd_hindi($0.baseAddress, $0.count) }
+    }
+
+    /// What the person said, without the words of Fastdive's own that the microphone caught before it.
+    public static func theirs(_ text: String, own: String) -> String {
+        var (text, own) = (text, own)
+        return text.withUTF8 { said in
+            let at = own.withUTF8 { fd_after_own(said.baseAddress, said.count, $0.baseAddress, $0.count) }
+            return String(decoding: said[at...], as: UTF8.self)
+        }
+    }
+}
+
 /// The mascot's face, drawn from the engine's poses.
 public final class Face {
     public enum Mood: UInt32 { case calm, listening, thinking, working, asking, happy, sorry }

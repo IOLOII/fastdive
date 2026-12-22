@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(.separator())
         add(menu, "Always Listen", #selector(always), on: dive.always)
         if dive.always { add(menu, "Only When I Say “Fastdive”", #selector(formal), on: dive.formal) }
+        add(menu, "Speak Its Answers", #selector(aloud), on: dive.aloud)
         menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphones()
         menu.addItem(.separator())
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
@@ -130,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func always() { dive.always.toggle() }
     @objc private func formal() { dive.formal.toggle() }
+    @objc private func aloud() { dive.aloud.toggle() }
     @objc private func ask() { dive.listen() }
     @objc private func stop() { dive.stop() }
     @objc private func forget() { dive.forget() }

@@ -24,7 +24,7 @@ enum Microphone {
 }
 
 /// An open microphone. It keeps the last second in memory, and gives sound away only from the
-/// moment that somebody speaks until it is told to end.
+/// moment that somebody speaks until it is told to end. Fastdive's own voice does not count.
 final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     /// Somebody speaks, or `begin` was called: this is the sound.
     var onSound: (@MainActor (AsyncStream<AnalyzerInput>) -> Void)?
@@ -34,6 +34,7 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     var onDead: (@MainActor () -> Void)?
 
     private let format: AVAudioFormat
+    private let echo: Echo
     private let queue = DispatchQueue(label: "co.velofy.fastdive.ear", qos: .userInteractive)
     // All of the rest belongs to the queue.
     private var session: AVCaptureSession?
@@ -47,7 +48,10 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     private var alive = false
     private var peak = (level: 0.0, loud: false, seconds: 0.0)
 
-    init(format: AVAudioFormat) { self.format = format }
+    init(format: AVAudioFormat, echo: Echo) {
+        self.format = format
+        self.echo = echo
+    }
 
     func open(_ device: AVCaptureDevice) {
         queue.async { [self] in
@@ -115,10 +119,11 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
         buffer.frameLength = count
         guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(count), into: buffer.mutableAudioBufferList) == noErr,
               buffer.int16ChannelData != nil else { return }
-        take(buffer)
+        take(buffer, at: CACurrentMediaTime() - Double(count) / format.sampleRate)
     }
 
-    private func take(_ buffer: AVAudioPCMBuffer) {
+    /// Hears a piece of sound that began at `time`.
+    func take(_ buffer: AVAudioPCMBuffer, at time: Double) {
         let samples = buffer.int16ChannelData![0], count = buffer.frameLength
         let seconds = Double(count) / format.sampleRate
         var sum: Float = 0
@@ -135,7 +140,8 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
         let loudness = 10 * log10(sum / Float(count) / 1_073_741_824 + 1e-9)
         // The room's noise is learned fast when it falls, and slowly when it rises.
         room = max(loudness < room ? loudness : room + 3 * Float(seconds), -70)
-        let loud = loudness > max(room + 10, -58)
+        let (own, other) = echo.hears(samples, Int(count), at: time)
+        let loud = loudness > max(room + 10, -58) && other
         voice = min(max(voice + (loud ? seconds : -seconds / 2), 0), 0.3)
 
         if let feed {
@@ -149,7 +155,9 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
             }
         } else {
             past.append(buffer)
-            while past.count > 1, past.reduce(0, { $0 + Double($1.frameLength) }) > format.sampleRate { past.removeFirst() }
+            // While it speaks itself, most of what was heard is its own voice.
+            let kept = format.sampleRate * (own ? 0.4 : 1)
+            while past.count > 1, past.reduce(0, { $0 + Double($1.frameLength) }) > kept { past.removeFirst() }
             if voice > 0.1 { startFeeding() }
         }
     }
