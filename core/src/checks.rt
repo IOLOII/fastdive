@@ -696,6 +696,7 @@ fn drawings_stay_until_they_are_wiped() -> bool {
     p.call("scribble", "{\"items\":[{\"kind\":\"lines\",\"points\":[10,10,50,50]}],\"say\":\"There.\"}");
     p.line(DREW);
     p.ends("");
+    p.event("{\"type\":\"guess\",\"text\":\"clear it\"}");
     p.event("{\"type\":\"ask\",\"text\":\"clear it\"}");
     let wiped = p.times("wipe") == 1 && p.last("done") && p.times("see") == 1;
     // With nothing there, the same words are for Claude, who hears that the drawing is gone.
@@ -705,7 +706,12 @@ fn drawings_stay_until_they_are_wiped() -> bool {
         Some(v) => json::write(v).contains("wiped your drawings"),
         None => false,
     };
-    heard && wiped && told && p.times("wipe") == 1
+    // A ring that waits for a click goes the same way.
+    let mut q = Play::new("show me how to write a note", "");
+    q.screen(NOTES, NODES);
+    q.call("show", "{\"marks\":[{\"id\":1,\"text\":\"Click here\"}],\"wait\":true}");
+    q.event("{\"type\":\"ask\",\"text\":\"clear it\"}");
+    heard && wiped && told && p.times("wipe") == 1 && q.last("done") && q.times("see") == 1
 }
 
 fn a_drawing_without_a_place_is_told() -> bool {

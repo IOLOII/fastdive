@@ -294,7 +294,7 @@ impl Engine {
             self.drop_guess();
         }
         let free = self.up && !self.active && !self.waiting && matches!(self.doing, Doing::Nothing);
-        if !free || text.is_empty() || quick::is_stop(text) || quick::read(text, &self.apps).is_some() {
+        if !free || text.is_empty() || quick::is_stop(text) || self.wipes(text) || quick::read(text, &self.apps).is_some() {
             return;
         }
         self.begin(text, show, careful);
@@ -342,6 +342,7 @@ impl Engine {
         if self.held {
             if words::same(text, &self.asked) {
                 self.held = false;
+                self.pointed = false;
                 self.tell("begin", json::object().with("show", Value::Bool(self.show)));
                 self.mood("thinking");
                 let kept = std::mem::take(&mut self.kept);
@@ -357,11 +358,11 @@ impl Engine {
             self.tell("stopped", json::object());
             return;
         }
+        let wipes = self.wipes(text);
         self.halt();
         self.begin(text, show, careful);
-        self.tell("begin", json::object().with("show", Value::Bool(self.show)));
-        let wipes = (self.drawn || self.pointed) && quick::is_wipe(text);
         self.pointed = false;
+        self.tell("begin", json::object().with("show", Value::Bool(self.show)));
         if wipes {
             self.wipe();
             self.wiped();
@@ -377,6 +378,11 @@ impl Engine {
             }
         }
         self.think();
+    }
+
+    /// Whether there is a drawing, and the words only ask to wipe it.
+    fn wipes(&self, text: &str) -> bool {
+        (self.drawn || self.pointed) && quick::is_wipe(text)
     }
 
     /// Sends the request to Claude as soon as there is a session and a screen.

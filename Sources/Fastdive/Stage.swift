@@ -142,7 +142,8 @@ final class Stage: NSObject {
         if dive.phase == .idle { return corner }
         if dive.phase == .listening || (!dive.acting && !dive.drawn && dive.mood == .thinking) { return CGPoint(x: home.frame.midX, y: home.frame.midY) }
         if let target = dive.ink.target { return touching(target) }
-        guard dive.acting, dive.mood == .working || dive.mood == .thinking else { return nil }
+        // Beside what it drew it stays too, as long as all of it is on the screen.
+        guard dive.acting, dive.mood == .working || dive.mood == .thinking else { return dive.drawn ? place : nil }
         let mouse = NSEvent.mouseLocation
         return CGPoint(x: mouse.x + (side == .left ? -38 : 42), y: mouse.y - 30)
     }
@@ -174,7 +175,7 @@ final class Stage: NSObject {
         }
         // The words need room.
         let edge = frame.maxX - CompanionView.reach - (side == .left ? 90 : 40)
-        let best: CompanionView.Side = dive.phase == .idle ? .left : !dive.acting && dive.ink.target == nil ? .below : place.x > edge ? .left : .right
+        let best: CompanionView.Side = dive.phase == .idle ? .left : !dive.acting && !dive.drawn ? .below : place.x > edge ? .left : .right
         if best != side {
             side = best
             view?.rootView = content

@@ -239,7 +239,7 @@ final class Ink {
     /// Puts one item of the engine at the end of the pen's queue.
     func add(_ c: Command, on display: CGRect) {
         // There is one sheet, and it is on the display that is worked on.
-        if display != self.display { drawings = [] }
+        if display != self.display { (drawings, queue) = ([], []) }
         self.display = display
         var pen = Pen(time: max(Self.now + 0.12, drawings.last?.end ?? 0), place: drawings.last?.strokes.last?.way.last)
         let color = Self.colors[c.color ?? ""] ?? Self.colors["red"]!
