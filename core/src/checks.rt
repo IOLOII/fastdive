@@ -10,6 +10,7 @@ use crate::motion;
 use crate::name;
 use crate::quick;
 use crate::step::{self, Keys, Verb};
+use crate::talk::{self, Nod};
 use crate::wire::Reader;
 use crate::words;
 
@@ -29,12 +30,19 @@ pub fn run() -> Vec<&'static str> {
     check(plain_requests_need_no_model(), "plain requests need no model");
     check(the_name_is_heard(), "the name is heard");
     check(requests_sound_like_requests(), "requests sound like requests");
+    check(speech_starts_with_the_first_sentence(), "speech starts with the first sentence");
+    check(a_pause_is_not_always_the_end(), "a pause is not always the end");
+    check(nods_and_hushes_are_heard(), "nods and hushes are heard");
+    check(it_knows_its_own_words(), "it knows its own words");
     check(steps_are_read_as_they_are_written(), "steps are read as they are written");
     check(the_pointer_lands_on_the_target(), "the pointer lands on the target");
     check(the_face_is_steady(), "the face is steady");
     check(a_request_runs(), "a request runs");
     check(steps_start_early_and_run_once(), "steps start early and run once");
     check(closing_words_come_with_the_steps(), "closing words come with the steps");
+    check(answers_are_spoken_as_they_come(), "answers are spoken as they come");
+    check(only_true_words_are_spoken(), "only true words are spoken");
+    check(long_jobs_say_so(), "long jobs say so");
     check(clicks_stay_on_the_screen(), "clicks stay on the screen");
     check(sending_asks_first(), "sending asks first");
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
@@ -113,6 +121,42 @@ fn plain_requests_need_no_model() -> bool {
         && quick::is_stop("Stop!") && !quick::is_stop("stop the timer")
         && quick::is_objection("No, the small one") && quick::is_objection("wait") && quick::is_objection("nahi yaar") && !quick::is_objection("now save it")
         && !quick::is_objection("note this") && quick::is_stop("Ruko.") && !quick::is_stop("ruko mat")
+}
+
+fn speech_starts_with_the_first_sentence() -> bool {
+    let cut = |s: &str, first: bool| match talk::piece(s, first) {
+        Some(end) => String::from(s.get(..end).unwrap_or("?")),
+        None => String::new(),
+    };
+    cut("Sure. That is", true) == "Sure." && cut("Sure.", true) == "" && cut("It costs 3.50 at velofy.co, e.g. for", false) == ""
+        && cut("If one of them dies, it starts", true) == "If one of them dies," && cut("If one of them dies, it starts", false) == ""
+        && cut("Well, it", true) == "" && cut("“Stop!” he said", false) == "“Stop!”" && cut("यह ठीक है। अब", false) == "यह ठीक है।" && cut("Mr. Rao is here. He", false) == "Mr. Rao is here."
+        && cut("1. Open it. 2.", false) == "1. Open it." && cut("Two things:\n- one", false) == "Two things:"
+        && talk::aloud("- **Open** `my_file` 😀") == "Open my file"
+}
+
+/// The endings are what the recognizer of macOS wrote for sentences that were not over.
+fn a_pause_is_not_always_the_end() -> bool {
+    let open = ["Open Safari and then.", "I want you to open the.", "Write a note that says.", "Close this tab because.", "Put her on the large plan, but...", "ek nava note Banao aur fir",
+        "Meera ko mail Likho ki", "एक नोट बनाओ और"];
+    let shut = ["Open the calendar.", "Do that.", "I think so", "What is this for?", "Which one is that?", "Turn it on.", "notes kholo", "Ruko pehle mujhe Doosra wala dikhao", "stop", "and", ""];
+    open.iter().all(|s| talk::is_open(s)) && !shut.iter().any(|s| talk::is_open(s))
+}
+
+fn nods_and_hushes_are_heard() -> bool {
+    ["Hmm.", "uh huh", "oh"].iter().all(|s| talk::nod(s) == Nod::Hum) && ["Okay.", "haan theek hai", "Got it", "oh nice", "yes"].iter().all(|s| talk::nod(s) == Nod::Yes)
+        && ["", "okay open it", "no", "haan bhej do", "that is good to know, thanks"].iter().all(|s| talk::nod(s) == Nod::No)
+        && ["Stop.", "design stop", "ruko", "ok bas", "that is enough", "रुको।"].iter().all(|s| talk::is_hush(s))
+        && !["don’t stop", "stop the timer", "ruko mat", "", "tell me where the next bus will stop"].iter().any(|s| talk::is_hush(s))
+}
+
+/// The first words of each are its own, from the speakers, as the recognizer wrote them.
+fn it_knows_its_own_words() -> bool {
+    let rest = |heard: &str, said: &str| String::from(heard.get(talk::after_own(heard, said)..).unwrap_or("?"));
+    rest("the second design. Show me the first one", "I like the second design more") == "Show me the first one"
+        && rest("Wersel config wait", "in the Vercel config") == "wait" && rest("3 errors and the 1st", "has three errors, and the first") == ""
+        && rest("design", "second design more") == "" && rest("one the second one", "the second one") == "the second one"
+        && rest("Yes.", "should I keep the first?") == "Yes." && rest("what about the other error", "a new one, and it") == "what about the other error" && rest("no", "") == "no"
 }
 
 fn steps_are_read_as_they_are_written() -> bool {
@@ -358,6 +402,59 @@ fn closing_words_come_with_the_steps() -> bool {
     early && kept && corrected && told && calm && s.times("say") == 0
 }
 
+impl Play {
+    /// All that was said aloud.
+    fn aloud(&self) -> Vec<&str> {
+        self.done.iter().filter(|v| v.get("do").str() == "speak").map(|v| v.get("text").str()).collect()
+    }
+}
+
+fn answers_are_spoken_as_they_come() -> bool {
+    let mut p = Play::new("what is this error", "");
+    p.screen(NOTES, NODES);
+    p.line(&text("That is a type "));
+    let waits = p.aloud().is_empty();
+    p.line(&text("error. The value can be empty, "));
+    let early = p.aloud() == ["That is a type error."];
+    p.line(&text("so check it first"));
+    p.ends("That is a type error. The value can be empty, so check it first");
+    let all = p.aloud() == ["That is a type error.", "The value can be empty, so check it first"];
+    // The voice is done with its words before the app hears that the request is over.
+    waits && early && all && p.last("done") && p.newest("say").get("text").str() == "That is a type error. The value can be empty, so check it first"
+}
+
+fn only_true_words_are_spoken() -> bool {
+    let mut p = said_with_the_steps();
+    let quiet = p.aloud().is_empty();
+    p.line(&text("ok"));
+    let still = p.aloud().is_empty();
+    p.ends("ok");
+    let kept = p.aloud() == ["Made a note."];
+    let mut q = said_with_the_steps();
+    q.line(&text("The note was not made."));
+    q.ends("The note was not made.");
+    let mut r = said_with_the_steps();
+    r.event("{\"type\":\"stop\"}");
+    r.ends("ok");
+    quiet && still && kept && q.aloud() == ["The note was not made."] && r.aloud().is_empty()
+}
+
+fn long_jobs_say_so() -> bool {
+    let four = grow("{\"steps\":[{\"do\":\"wait\"},{\"do\":\"wait\"},{\"do\":\"wait\"},{\"do\":\"wait\"},{\"do\":\"wait\"}");
+    let says = |ask: &str| {
+        let mut p = Play::new(ask, "");
+        p.screen(NOTES, NODES);
+        p.line(&begin("t1"));
+        p.line(&grow("{"));
+        let first = p.aloud().is_empty();
+        p.line(&four);
+        // The first step was asked for before the words.
+        let order = p.done.iter().position(|v| v.get("do").str() == "where") < p.done.iter().position(|v| v.get("do").str() == "speak");
+        (first, order, p.aloud().join("|"))
+    };
+    says("fill in the form") == (true, true, String::from("On it.")) && says("ye form bhar do yaar") == (true, true, String::from("Dekhta hoon.")) && says("remplis le formulaire").2.is_empty()
+}
+
 fn clicks_stay_on_the_screen() -> bool {
     let mut p = Play::new("click there", "");
     p.screen(NOTES, NODES);
@@ -396,9 +493,11 @@ fn a_checkbox_sends_nothing() -> bool {
 
 fn requests_sound_like_requests() -> bool {
     let yes = ["Open Notes and write milk", "please close this tab", "Can you add Mira from Delhi", "turn off dark mode", "Show me how to change the plan",
-        "how do I export this", "yaar ye wala form fill kar do", "notes kholo", "is mail ka reply likho", "mujhe dikhao plan kaise change karte hain, dikhao"];
+        "how do I export this", "yaar ye wala form fill kar do", "notes kholo", "is mail ka reply likho", "mujhe dikhao plan kaise change karte hain, dikhao",
+        "What is this error?", "what’s on my screen", "why is this page so slow", "What does this mean?", "ye error kya hai", "iska matlab kya hai", "what time is it"];
     let no = ["I think we should have lunch at noon", "what do you want to do", "yes that is what I do", "so how was your day", "check it out", "he said open the door",
-        "can you", "open", "kya kar raha hai tu", "we will see", ""];
+        "can you", "open", "kya kar raha hai tu", "we will see", "",
+        "what does he want", "why did you close that window", "what do you think", "what is this", "kya hua", "tumne ye file kyu bheji", "who is that", "how was that made", "what is the plan"];
     yes.iter().all(|s| name::is_request(s)) && !no.iter().any(|s| name::is_request(s))
 }
 

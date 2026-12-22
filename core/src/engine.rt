@@ -7,11 +7,14 @@ use crate::prompt;
 use crate::quick;
 use crate::screen::{Screen, Thing, PRIVATE};
 use crate::step::{self, Keys, Step, Verb};
+use crate::talk;
 use crate::wire::{self, Reader, Reply, Said};
 use crate::words;
 
 /// A session that has read this much is slower than a new one.
 const LONG_SESSION: u64 = 80000;
+/// A call with this many steps takes long enough to say something first.
+const LONG_CALL: usize = 4;
 /// How often a session that dies is started again before the person is told.
 const RESTARTS: u32 = 3;
 
@@ -109,6 +112,10 @@ pub struct Engine {
     quick: Option<Step>,
     typed: String,
     said: String,
+    /// How much of `said` was given to the voice, in bytes.
+    voiced: usize,
+    /// It has spoken in this request.
+    spoke: bool,
     /// Words that came with the steps and are on the screen, while Claude still compares them
     /// with what the steps did.
     promise: String,
@@ -144,6 +151,8 @@ impl Engine {
             quick: None,
             typed: String::new(),
             said: String::new(),
+            voiced: 0,
+            spoke: false,
             promise: String::new(),
             ran: 0,
             reads: 0,
@@ -187,7 +196,14 @@ impl Engine {
                 self.rest();
             }
             "apps" => self.apps = v.get("names").list().iter().map(|n| String::from(n.str())).collect(),
-            "ask" => self.ask(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true()),
+            "ask" => {
+                // It has said this much aloud when the person cut in.
+                let cut = v.get("cut").str();
+                if !cut.is_empty() {
+                    self.notes.push(format!("(The user cut in when they had heard \"{}\".)", words::clip(cut, 200)));
+                }
+                self.ask(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
+            }
             "stop" => self.stop(),
             "screen" if current => self.saw(Screen::read(&v), picture),
             "here" if current => self.placed(&v),
@@ -263,6 +279,8 @@ impl Engine {
         self.show = show || quick::is_lesson(text);
         self.careful = careful;
         self.said.clear();
+        self.voiced = 0;
+        self.spoke = false;
         self.typed.clear();
         self.ran = 0;
         self.tell("begin", json::object().with("show", Value::Bool(self.show)));
@@ -797,6 +815,7 @@ impl Engine {
             Said::Begins { reads } => {
                 self.reads = reads;
                 self.said.clear();
+                self.voiced = 0;
             }
             Said::Text(more) => {
                 self.said.push_str(&more);
@@ -804,25 +823,70 @@ impl Engine {
                 if !self.agrees(&said) {
                     self.promise.clear();
                     self.tell("say", json::object().text("text", &said));
+                    self.voice(false);
                 }
             }
             Said::ToolBegins { tool, name } => {
+                if self.promise.is_empty() {
+                    self.voice(true);
+                }
                 self.promise.clear();
                 self.mood("working");
+                if name.as_str() == "act" && self.ran > 0 {
+                    self.take_on();
+                }
                 self.calls.push(Call::new(self.turn, tool, name));
             }
             Said::ToolGrows(more) => {
+                let mut long = false;
                 if let Some(call) = self.calls.last_mut() {
                     if call.name.as_str() == "act" && call.reply.is_none() {
                         call.reader.grow(&more);
                         while let Some(v) = call.reader.next() {
                             call.steps.push(Step::read(&v));
                         }
+                        long = call.steps.len() >= LONG_CALL;
                     }
                 }
                 self.advance();
+                if long {
+                    self.take_on();
+                }
             }
             Said::Nothing => {}
+        }
+    }
+
+    // Speaking
+
+    /// Says what Claude has written so far, as far as it makes sense already. `all` is for the
+    /// end of a text, where no more will come.
+    fn voice(&mut self, all: bool) {
+        loop {
+            let rest = String::from(self.said.get(self.voiced..).unwrap_or(""));
+            let end = match talk::piece(&rest, !self.spoke) {
+                Some(end) => end,
+                None if all && !rest.is_empty() => rest.len(),
+                None => return,
+            };
+            self.voiced += end;
+            self.speak(rest.get(..end).unwrap_or(""));
+        }
+    }
+
+    fn speak(&mut self, text: &str) {
+        let text = talk::aloud(text);
+        if text.chars().any(|c| c.is_alphanumeric()) {
+            self.spoke = true;
+            self.tell("speak", json::object().text("text", &text));
+        }
+    }
+
+    /// A long job is under way, so the person hears that they were understood. These words are
+    /// not Claude's, so they take no time from the steps.
+    fn take_on(&mut self) {
+        if !self.spoke && !self.careful && !self.show {
+            self.speak(talk::on_it(&self.asked));
         }
     }
 
@@ -867,7 +931,13 @@ impl Engine {
             return;
         }
         let said = if text.is_empty() { self.said.clone() } else { String::from(text) };
-        let said = if ok && self.agrees(&said) { self.promise.clone() } else { said };
+        let kept = ok && self.agrees(&said);
+        let said = if kept { self.promise.clone() } else { said };
+        if kept || (ok && self.said.is_empty()) {
+            self.speak(&said);
+        } else if ok {
+            self.voice(true);
+        }
         let said = if said.is_empty() && !ok { String::from("Something went wrong with Claude Code. Please ask again.") } else { said };
         self.finish(ok, &said);
         if self.reads > LONG_SESSION {

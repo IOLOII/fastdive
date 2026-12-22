@@ -19,6 +19,7 @@ mod prompt;
 mod quick;
 mod screen;
 mod step;
+mod talk;
 mod wire;
 mod words;
 

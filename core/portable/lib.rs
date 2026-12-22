@@ -29,6 +29,8 @@ mod quick;
 mod screen;
 #[path = "../src/step.rt"]
 mod step;
+#[path = "../src/talk.rt"]
+mod talk;
 #[path = "../src/wire.rt"]
 mod wire;
 #[path = "../src/words.rt"]
