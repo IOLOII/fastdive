@@ -1,0 +1,131 @@
+//! Whether words are meant for Fastdive. While the ear is always open, that is what comes
+//! after its name, and what sounds like a request.
+
+/// Greetings that may come before the name.
+const HELLO: &[&str] = &["hey", "hi", "hello", "ok", "okay", "yo"];
+/// How a recognizer spells the two halves of the name.
+const FIRST: &[&str] = &["fast", "fest", "vast", "past"];
+const SECOND: &[&str] = &["dive", "dives", "dived"];
+
+/// The byte where the request starts: after the last time that the name is said.
+pub fn called(text: &str) -> Option<usize> {
+    let mut found = None;
+    let mut before = String::new();
+    // Words since the start that are not a greeting.
+    let mut count = 0;
+    let mut at = 0;
+    while let Some((start, end)) = next_word(text.as_bytes(), at) {
+        let word = match text.get(start..end) {
+            Some(w) => w.to_lowercase(),
+            None => return found,
+        };
+        if count > 0 || !HELLO.contains(&word.as_str()) {
+            count += 1;
+        }
+        let first = FIRST.contains(&before.as_str());
+        let whole = matches!(word.as_str(), "fastdive" | "fastdives" | "festdive");
+        // These are words of their own, so they count only where a name is expected.
+        let near = count == 2 && before == "fast" && matches!(word.as_str(), "drive" | "five" | "die" | "dye" | "guy");
+        if whole || near || (first && SECOND.contains(&word.as_str())) {
+            found = Some(match next_word(text.as_bytes(), end) {
+                Some((next, _)) => next,
+                None => text.len(),
+            });
+        }
+        before = word;
+        at = end;
+    }
+    found
+}
+
+/// Words that start a request.
+const VERBS: &[&str] = &[
+    "add", "answer", "archive", "attach", "book", "bookmark", "change", "check", "choose", "clear", "click", "close", "compose", "copy", "create", "cut",
+    "delete", "download", "drag", "draft", "duplicate", "edit", "email", "enable", "disable", "enter", "export", "fill", "find", "fix", "format", "highlight",
+    "import", "insert", "install", "launch", "mark", "maximize", "message", "minimize", "mute", "unmute", "move", "open", "paste", "pause", "pick", "play",
+    "press", "print", "quit", "read", "refresh", "remove", "rename", "replace", "reply", "resize", "save", "schedule", "scroll", "search", "select", "send",
+    "set", "show", "sort", "submit", "subscribe", "summarize", "summarise", "switch", "tap", "teach", "tick", "translate", "type", "undo", "untick",
+    "update", "upload", "write", "zoom",
+];
+/// Pairs that start a request, though the first word alone says little.
+const PAIRS: &[(&str, &str)] = &[
+    ("go", "to"), ("go", "back"), ("turn", "on"), ("turn", "off"), ("turn", "up"), ("turn", "down"), ("make", "a"), ("make", "an"), ("make", "the"), ("make", "this"),
+    ("make", "it"), ("new", "tab"), ("new", "note"), ("new", "folder"), ("new", "window"), ("start", "a"), ("start", "the"), ("put", "this"), ("put", "the"),
+    ("put", "it"), ("how", "do"), ("how", "can"), ("how", "to"), ("where", "is"), ("where", "do"), ("where", "can"), ("what", "does"), ("explain", "this"),
+];
+/// Verbs that close a request in Hindi.
+const LAST: &[&str] = &[
+    "karo", "kardo", "kar", "do", "kholo", "khol", "likho", "likh", "dikhao", "dikha", "bhejo", "bhej", "banao", "bana", "chalao", "chala", "hatao", "hata", "dhundo",
+    "bharo", "bhar", "batao", "bata", "lagao", "laga", "daalo", "dalo", "padho",
+];
+
+/// Whether words without the name sound like a request to a computer. It is a guess, so it
+/// only opens the ear: a step that cannot be taken back still needs a click.
+pub fn is_request(text: &str) -> bool {
+    let words = all_words(text);
+    let mut words = words.as_slice();
+    while let Some((first, rest)) = words.split_first() {
+        let polite = matches!(first.as_str(), "please" | "now" | "then" | "and" | "ok" | "okay" | "so" | "hey" | "just" | "yaar" | "acha" | "achha" | "zara");
+        let asking = matches!(first.as_str(), "can" | "could" | "would" | "will") && rest.first().map(|w| w.as_str()) == Some("you");
+        if polite {
+            words = rest;
+        } else if asking {
+            words = match rest.get(1..) {
+                Some(more) => more,
+                None => return false,
+            };
+        } else {
+            break;
+        }
+    }
+    let (first, second) = match (words.first(), words.get(1)) {
+        (Some(a), Some(b)) => (a.as_str(), b.as_str()),
+        _ => return false,
+    };
+    // "Check it out" and "show off" are talk between people.
+    let talk = (first == "check" && words.iter().any(|w| w == "out")) || (first == "show" && second == "off");
+    if talk {
+        return false;
+    }
+    if VERBS.contains(&first) || PAIRS.iter().any(|(a, b)| *a == first && *b == second) {
+        return true;
+    }
+    match words.last() {
+        // "do" ends many English sentences, so it needs a Hindi verb before it.
+        Some(last) if last == "do" => words.len() > 2 && words.get(words.len() - 2).is_some_and(|w| w != "do" && LAST.contains(&w.as_str())),
+        Some(last) => last != "kar" && LAST.contains(&last.as_str()),
+        None => false,
+    }
+}
+
+fn all_words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some((start, end)) = next_word(text.as_bytes(), at) {
+        if let Some(w) = text.get(start..end) {
+            out.push(w.to_lowercase());
+        }
+        at = end;
+    }
+    out
+}
+
+/// The next run of letters and digits. Bytes of other scripts count as letters.
+fn next_word(b: &[u8], from: usize) -> Option<(usize, usize)> {
+    let letter = |i: usize| match b.get(i) {
+        Some(c) => c.is_ascii_alphanumeric() || *c >= 0x80,
+        None => false,
+    };
+    let mut start = from;
+    while start < b.len() && !letter(start) {
+        start += 1;
+    }
+    if start >= b.len() {
+        return None;
+    }
+    let mut end = start;
+    while letter(end) {
+        end += 1;
+    }
+    Some((start, end))
+}

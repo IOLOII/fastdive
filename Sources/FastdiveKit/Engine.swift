@@ -81,6 +81,32 @@ private extension Data {
     }
 }
 
+/// Fastdive's own name in what was said.
+public enum Name {
+    /// The words after the name, or nil when nobody said it.
+    public static func request(in text: String) -> String? {
+        var text = text
+        return text.withUTF8 { said in
+            let at = fd_called(said.baseAddress, said.count)
+            return at < 0 ? nil : String(decoding: said[Int(at)...], as: UTF8.self)
+        }
+    }
+
+    /// Whether words without the name sound like a request.
+    public static func asks(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { fd_asks($0.baseAddress, $0.count) }
+    }
+
+    public enum Objection: Int32 { case none, correction, stop }
+
+    /// Whether the words stop the work, or take back what is being done.
+    public static func objection(in text: String) -> Objection {
+        var text = text
+        return text.withUTF8 { Objection(rawValue: fd_objects($0.baseAddress, $0.count)) ?? .none }
+    }
+}
+
 /// The mascot's face, drawn from the engine's poses.
 public final class Face {
     public enum Mood: UInt32 { case calm, listening, thinking, working, asking, happy, sorry }

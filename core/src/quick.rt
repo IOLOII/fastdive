@@ -18,30 +18,38 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
         "scroll up a bit" | "scroll up a little" => return Some(scroll(-5.0)),
         "page down" => return Some(Step::new(Verb::Key, "page_down")),
         "page up" => return Some(Step::new(Verb::Key, "page_up")),
+        "neeche scroll karo" | "niche scroll karo" | "scroll karo neeche" | "scroll karo niche" | "neeche karo" | "niche karo" => return Some(scroll(12.0)),
+        "upar scroll karo" | "scroll karo upar" | "upar karo" => return Some(scroll(-12.0)),
         _ => {}
     }
+    // In Hindi the verb comes last.
+    for verb in [" kholo", " khol do", " khol", " open karo", " open kar do", " open kar", " chalu karo", " chala do"].iter() {
+        if let Some(what) = plain.strip_suffix(*verb) {
+            return open(what.trim(), apps);
+        }
+    }
     for verb in ["open up ", "open ", "launch ", "start ", "switch to ", "go to ", "visit "].iter() {
-        let what = match plain.strip_prefix(*verb) {
-            Some(rest) => rest.trim(),
-            None => continue,
-        };
-        let what = match what.strip_prefix("the ") {
-            Some(rest) => rest,
-            None => what,
-        };
-        let what = match what.strip_suffix(" app") {
-            Some(rest) => rest,
-            None => what,
-        };
-        if let Some(app) = apps.iter().find(|a| same_app(&a.to_lowercase(), what)) {
-            return Some(Step::new(Verb::OpenApp, app));
+        if let Some(what) = plain.strip_prefix(*verb) {
+            return open(what.trim(), apps);
         }
-        if let Some(url) = step::address(what) {
-            return Some(Step::new(Verb::OpenUrl, &url));
-        }
-        return None;
     }
     None
+}
+
+/// Opens an app or an address, if `what` is the name of one.
+fn open(what: &str, apps: &[String]) -> Option<Step> {
+    let what = match what.strip_prefix("the ") {
+        Some(rest) => rest,
+        None => what,
+    };
+    let what = match what.strip_suffix(" app") {
+        Some(rest) => rest,
+        None => what,
+    };
+    if let Some(app) = apps.iter().find(|a| same_app(&a.to_lowercase(), what)) {
+        return Some(Step::new(Verb::OpenApp, app));
+    }
+    step::address(what).map(|url| Step::new(Verb::OpenUrl, &url))
 }
 
 /// "chrome" is Google Chrome, and "word" is Microsoft Word.
@@ -61,7 +69,22 @@ fn scroll(lines: f64) -> Step {
 /// Words that mean stop, in the languages that the guard knows.
 pub fn is_stop(ask: &str) -> bool {
     let plain = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!')).to_lowercase();
-    matches!(plain.as_str(), "stop" | "cancel" | "never mind" | "nevermind" | "stop it" | "halt" | "停" | "停止" | "やめて" | "멈춰" | "para" | "stopp" | "arrête")
+    matches!(plain.as_str(), "stop" | "cancel" | "never mind" | "nevermind" | "stop it" | "halt" | "停" | "停止" | "やめて" | "멈춰" | "para" | "stopp" | "arrête"
+        | "ruko" | "ruk jao" | "ruk ja" | "bas" | "bas karo" | "band karo" | "rehne do")
+}
+
+/// Whether words in the middle of the work take it back: "no, the small one", "wait".
+pub fn is_objection(said: &str) -> bool {
+    let plain = said.trim().to_lowercase();
+    let mut start = String::new();
+    for c in plain.chars() {
+        if !c.is_alphabetic() && c != '\'' && c != '’' {
+            break;
+        }
+        start.push(c);
+    }
+    matches!(start.as_str(), "no" | "nope" | "wait" | "don't" | "don’t" | "actually" | "nahi" | "nahin" | "arre" | "ruko" | "nein" | "non")
+        || is_stop(said)
 }
 
 /// Whether the person wants to be shown a thing, and not to have it done.

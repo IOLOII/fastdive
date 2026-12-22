@@ -21,6 +21,15 @@ final class Dive {
     private(set) var marks: [Command.Mark] = [] { didSet { onMarks?(marks) } }
     /// Whether steps have run, so that the mascot belongs beside the pointer.
     private(set) var acting = false
+    /// Listens all the time for its name.
+    var always = UserDefaults.standard.object(forKey: "always") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(always, forKey: "always")
+            tend()
+        }
+    }
+    /// Waits for its name before it does a thing.
+    var formal = UserDefaults.standard.bool(forKey: "formal") { didSet { UserDefaults.standard.set(formal, forKey: "formal") } }
     var show = UserDefaults.standard.bool(forKey: "show") { didSet { UserDefaults.standard.set(show, forKey: "show") } }
     var careful = UserDefaults.standard.bool(forKey: "careful") { didSet { UserDefaults.standard.set(careful, forKey: "careful") } }
 
@@ -43,9 +52,21 @@ final class Dive {
     /// The last app in front that is not Fastdive.
     @ObservationIgnored private var other: NSRunningApplication?
     @ObservationIgnored private var fading: Task<Void, Never>?
-    @ObservationIgnored private var resting: Task<Void, Never>?
+    @ObservationIgnored private var dozing: Task<Void, Never>?
     @ObservationIgnored private var pressed: Date?
     @ObservationIgnored private var names: [String] = []
+    /// A request is on its way, and whether one of its steps has run.
+    @ObservationIgnored private var busy = false
+    @ObservationIgnored private var begun = false
+    /// What was asked last, and when. More words right after it belong to it.
+    @ObservationIgnored private var asked = (text: "", at: Date.distantPast)
+    @ObservationIgnored private var prefix = ""
+    /// Until then a request needs no name, because the two are talking.
+    @ObservationIgnored private var talking = Date.distantPast
+    /// When it began to wait for words, and what it said while it waits.
+    @ObservationIgnored private var waiting = (since: Date.distantPast, hint: "")
+    /// The screen is locked or asleep.
+    @ObservationIgnored private var away = false
 
     init() {
         engine.onLine = { [unowned self] in session.send($0) }
@@ -54,6 +75,13 @@ final class Dive {
         session.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
         watch.onStop = { [unowned self] in phase == .listening ? leave() : stop() }
         watch.onDid = { [unowned self] in engine.event("did") }
+        voice.onWords = { [unowned self] in heard($0) }
+        voice.onEnd = { [unowned self] in ended($0) }
+        voice.onProblem = { [unowned self] in
+            guard phase == .listening else { return }
+            (words, hinting, mood) = ($0, false, .sorry)
+            fade(after: 4)
+        }
 
         let center = NSWorkspace.shared.notificationCenter
         other = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0 }
@@ -68,6 +96,19 @@ final class Dive {
         for change in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             center.addObserver(forName: change, object: nil, queue: .main) { [eyes] _ in eyes.forget() }
         }
+        // Nobody is there while the screen is locked or asleep, so the ear closes.
+        let lock = DistributedNotificationCenter.default()
+        for (name, from, gone) in [
+            (NSWorkspace.screensDidSleepNotification, center, true), (NSWorkspace.screensDidWakeNotification, center, false),
+            (Notification.Name("com.apple.screenIsLocked"), lock as NotificationCenter, true), (Notification.Name("com.apple.screenIsUnlocked"), lock, false),
+        ] {
+            from.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.away = gone
+                    self?.tend()
+                }
+            }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [eyes] _ in eyes.forget() }
     }
 
@@ -75,6 +116,9 @@ final class Dive {
 
     /// Everything that Fastdive needs is there. The session may still be on its way.
     var ready: Bool { (link == .ready || link == .starting) && allowed }
+
+    /// At rest on the screen, with an open ear.
+    var resting: Bool { phase == .idle && voice.open }
 
     private var front: NSRunningApplication? {
         let front = Eyes.front
@@ -102,9 +146,10 @@ final class Dive {
             case .signedOut: link = .signedOut
             default: link = .missing
             }
+            await voice.warm()
+            tend()
             if wanted {
                 wanted = false
-                await voice.warm()
                 listen()
             }
         }
@@ -133,15 +178,17 @@ final class Dive {
 
     /// The shortcut goes down. It opens an ear, or ends what is said.
     func press() {
-        if phase == .listening { return finishListening() }
+        if phase == .listening { return voice.finish() }
         pressed = Date()
+        voice.held = true
         listen()
     }
 
     /// The shortcut comes up. Held, it was a push to talk. After a tap, silence ends the request.
     func release() {
         defer { pressed = nil }
-        if phase == .listening, let pressed, Date().timeIntervalSince(pressed) > 0.4 { finishListening() }
+        voice.held = false
+        if phase == .listening, let pressed, Date().timeIntervalSince(pressed) > 0.4 { voice.finish() }
     }
 
     func listen() {
@@ -152,70 +199,130 @@ final class Dive {
             return
         }
         guard ready else { return setUp() }
+        attend()
+        wait(for: show ? "What do you want to learn?" : "I’m listening")
+    }
+
+    /// Opens the ear, or closes it, as the settings and the moment want.
+    func tend() {
+        if always, ready, !away {
+            voice.start(names: ["Fastdive"] + names)
+        } else if phase == .idle || away {
+            if phase == .listening { leave() }
+            voice.stop()
+        }
+        onPhase?(phase)
+    }
+
+    /// Turns to the person. From here on, everything that they say is meant for it.
+    private func attend() {
         fading?.cancel()
-        resting?.cancel()
+        dozing?.cancel()
         marks = []
         acting = false
+        prefix = ""
+        mood = .listening
+        phase = .listening
+        watch.mode = .escape
         engine.event("start")
         eyes.wake(front)
         Task { await eyes.prepare() }
-        hear(hint: show ? "What do you want to learn?" : "I’m listening")
     }
 
-    /// Listens at the place where the mascot is.
-    private func hear(hint: String) {
-        words = hint
-        hinting = true
-        mood = .listening
-        if let problem = voice.start(names: names, heard: { [unowned self] in (words, hinting) = ($0, false) }) {
-            (words, hinting, mood) = (problem, false, .sorry)
-            phase = .listening
-            fade(after: 3)
-            return
+    /// Waits for the person to speak.
+    private func wait(for hint: String) {
+        waiting = (Date(), hint)
+        (words, hinting) = (hint, true)
+        voice.start(names: ["Fastdive"] + names)
+        if voice.open { voice.begin() }
+    }
+
+    /// Whether the words that are being said now are meant for it.
+    private func meant(_ text: String) -> Bool {
+        if Name.request(in: text) != nil { return true }
+        if busy { return more || (Name.objection(in: text) == .correction && !Room.isShared) }
+        // Anything goes while the two are talking. Else it has to sound like a request, and
+        // to come from the person and not from a call or a film.
+        return voice.began < talking || (!formal && Name.asks(text) && !Room.isShared)
+    }
+
+    /// The person goes on right after a pause, before anything has happened.
+    private var more: Bool { !begun && voice.began.timeIntervalSince(asked.at) < 1.2 }
+
+    private func heard(_ text: String) {
+        if busy, Name.objection(in: Name.request(in: text) ?? text) == .stop {
+            voice.drop()
+            return stop()
         }
-        phase = .listening
-        watch.mode = .escape
-        fading = Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(50))
-                guard !Task.isCancelled, voice.on else { return }
-                if pressed != nil { continue }
-                let quiet = Date().timeIntervalSince(voice.sounded)
-                let same = Date().timeIntervalSince(voice.changed)
-                if voice.text.isEmpty {
-                    if same > 7 { return leave() }
-                } else if quiet > 0.8 || same > 2.5 {
-                    // They are done, or only the room still makes a noise.
-                    return finishListening()
-                }
-            }
+        if phase != .listening {
+            guard ready, meant(text) else { return }
+            let before = busy && more && Name.request(in: text) == nil && Name.objection(in: text) == .none ? asked.text + " " : ""
+            if busy { halt() }
+            attend()
+            prefix = before
+        }
+        let said = prefix + (Name.request(in: text) ?? text)
+        (words, hinting) = said.isEmpty ? ("I’m listening", true) : (said, false)
+    }
+
+    private func ended(_ text: String) {
+        // The last words can come only now, when the recognizer is told to finish.
+        if !text.isEmpty { heard(text) }
+        guard phase == .listening else { return teach(text) }
+        let called = Name.request(in: text)
+        let said = prefix + (called ?? text)
+        let empty = said.trimmingCharacters(in: .whitespaces).isEmpty
+        // Only "wait", or "no": it waits for the rest.
+        let paused = Name.objection(in: said) == .correction && said.split(separator: " ").count < 3
+        if !empty, !paused {
+            send(said)
+        } else if called != nil || paused {
+            wait(for: "I’m listening")
+        } else if Date().timeIntervalSince(waiting.since) < 7 {
+            // That was a cough, or a door.
+            voice.begin()
+        } else {
+            leave()
         }
     }
 
-    private func finishListening() {
-        guard voice.on else { return leave() }
-        fading?.cancel()
-        mood = .thinking
-        Task {
-            let text = await voice.finish()
-            text.isEmpty ? leave() : send(text)
-        }
+    /// Tells new people how to call it, when they talk to it and forget the name.
+    private func teach(_ text: String) {
+        let told = UserDefaults.standard.integer(forKey: "told")
+        guard resting, told < 3, formal, text.split(separator: " ").count > 1 else { return }
+        UserDefaults.standard.set(told + 1, forKey: "told")
+        (words, hinting) = ("Say “Fastdive” first", false)
+        fade(after: 3)
     }
 
-    /// Goes away without a word.
+    /// Goes back to its corner, or away.
     private func leave() {
         fading?.cancel()
-        voice.cancel()
+        voice.drop()
         watch.mode = .off
+        mood = .calm
+        words = ""
+        marks = []
+        acting = false
         phase = .idle
+        if !always { voice.stop() }
         rest()
     }
 
     private func send(_ text: String) {
-        acting = false
+        (busy, begun, acting) = (true, false, false)
+        asked = (text, Date())
+        prefix = ""
+        mood = .thinking
         phase = .working
         if NSApp.isActive { front?.activate() }
         engine.event("ask", ["text": text, "show": show, "careful": careful])
+    }
+
+    /// Ends the request without a word, because another one is coming.
+    private func halt() {
+        busy = false
+        engine.event("stop")
     }
 
     func stop() { engine.event("stop") }
@@ -270,6 +377,7 @@ final class Dive {
             watch.mode = .escape
             question = Question(n: c.n ?? 0, title: c.title ?? "", detail: c.detail ?? "", grave: c.grave ?? false)
         case "draw":
+            begun = true
             marks = c.marks ?? []
             words = ""
             watch.mode = c.wait == true ? .lesson : .escape
@@ -278,7 +386,7 @@ final class Dive {
             question = nil
             marks = []
         case "stopped":
-            end("Stopped.", .calm)
+            if busy { end("Stopped.", .calm) }
         case "done":
             end(c.text ?? "", c.ok == true ? .happy : .sorry)
         default:
@@ -300,7 +408,7 @@ final class Dive {
     }
 
     private func step(_ c: Command) {
-        acting = true
+        (acting, begun) = (true, true)
         words = c.label ?? ""
         let app = front
         Task {
@@ -313,14 +421,20 @@ final class Dive {
 
     /// Says the last words, and leaves after there was time to read them.
     private func end(_ text: String, _ mood: Face.Mood) {
+        busy = false
         watch.mode = .off
         question = nil
         self.mood = mood
         (words, hinting) = (text, false)
         // A question gets an ear for its answer.
-        if mood == .happy, text.hasSuffix("?"), Voice.allowed { return hear(hint: text) }
+        if mood == .happy, text.hasSuffix("?"), Voice.allowed {
+            attend()
+            return wait(for: text)
+        }
         // Drawings stay for as long as the words do.
-        fade(after: min(max(1.4, Double(text.count) * 0.065 + (marks.isEmpty ? 1.2 : 4)), 24))
+        let time = min(max(1.4, Double(text.count) * 0.065 + (marks.isEmpty ? 1.2 : 4)), 24)
+        talking = Date() + max(time, 8)
+        fade(after: time)
     }
 
     private func fade(after seconds: Double) {
@@ -328,15 +442,14 @@ final class Dive {
         fading = Task {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
-            marks = []
-            leave()
+            if phase == .idle { words = "" } else { leave() }
         }
     }
 
     /// Ten quiet minutes end the session. That frees its memory, and it forgets.
     private func rest() {
-        resting?.cancel()
-        resting = Task {
+        dozing?.cancel()
+        dozing = Task {
             try? await Task.sleep(for: .seconds(600))
             if !Task.isCancelled { engine.event("rest") }
         }

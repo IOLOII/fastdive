@@ -19,6 +19,8 @@ mod guard;
 mod json;
 #[path = "../src/motion.rt"]
 mod motion;
+#[path = "../src/name.rt"]
+mod name;
 #[path = "../src/prompt.rt"]
 mod prompt;
 #[path = "../src/quick.rt"]
@@ -84,6 +86,31 @@ pub unsafe extern "C" fn fd_next(e: *mut Engine, out: *mut *const u8, len: *mut 
     *out = e.last.as_ptr();
     *len = e.last.len();
     kind
+}
+
+/// Where the request starts in what was said: the byte after Fastdive's name, or -1 without it.
+#[no_mangle]
+pub unsafe extern "C" fn fd_called(text: *const u8, len: usize) -> i64 {
+    match std::str::from_utf8(slice(text, len)).ok().and_then(name::called) {
+        Some(at) => at as i64,
+        None => -1,
+    }
+}
+
+/// Whether words without the name sound like a request.
+#[no_mangle]
+pub unsafe extern "C" fn fd_asks(text: *const u8, len: usize) -> bool {
+    std::str::from_utf8(slice(text, len)).is_ok_and(name::is_request)
+}
+
+/// Whether the words only say to stop (2), or take back what is being done (1).
+#[no_mangle]
+pub unsafe extern "C" fn fd_objects(text: *const u8, len: usize) -> i32 {
+    match std::str::from_utf8(slice(text, len)) {
+        Ok(t) if quick::is_stop(t) => 2,
+        Ok(t) if quick::is_objection(t) => 1,
+        _ => 0,
+    }
 }
 
 /// Milliseconds that the pointer takes from one point to another.

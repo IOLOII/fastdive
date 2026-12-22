@@ -39,11 +39,17 @@ final class Stage: NSObject {
     private var speed = CGPoint.zero
     private var side = CompanionView.Side.below
     private var last: CFTimeInterval = 0
+    /// The screen where the person last talked to it.
+    private lazy var home = screen
+    /// Seconds that it has sat still in its corner.
+    private var still = 0.0
+    private static let quick = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+    private static let calm = CAFrameRateRange(minimum: 5, maximum: 10, preferred: 8)
 
     init(_ dive: Dive) {
         self.dive = dive
         super.init()
-        dive.onPhase = { [unowned self] in $0 == .idle ? leave() : appear() }
+        dive.onPhase = { [unowned self] _ in dive.phase != .idle || dive.resting ? appear() : leave() }
         dive.onQuestion = { [unowned self] in ask($0) }
         dive.onMarks = { [unowned self] in draw($0) }
     }
@@ -56,9 +62,14 @@ final class Stage: NSObject {
     // MARK: The mascot
 
     private func appear() {
+        if dive.phase == .listening || link == nil { home = screen }
+        // At rest it stays out of films and presentations.
+        companion.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, dive.resting ? .fullScreenNone : .fullScreenAuxiliary]
+        link?.preferredFrameRateRange = Self.quick
+        still = 0
         if link != nil { return }
-        let screen = screen
-        if !companion.isVisible || companion.alphaValue < 1 { place = CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
+        let screen = home
+        if !companion.isVisible || companion.alphaValue == 0 { place = dive.resting ? corner : CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
         speed = .zero
         side = .below
         let view = NSHostingView(rootView: content)
@@ -99,9 +110,16 @@ final class Stage: NSObject {
         CGPoint(x: place.x - CompanionView.size.width / 2, y: place.y - CompanionView.size.height / 2)
     }
 
-    /// Where the mascot wants to be. It listens and thinks at the centre, and works beside the
-    /// pointer. Once it is done it stays put, so that its words can be read.
+    /// Its place at rest: the lower right of the screen, clear of the Dock.
+    private var corner: CGPoint {
+        CGPoint(x: home.visibleFrame.maxX - 32, y: home.visibleFrame.minY + 32)
+    }
+
+    /// Where the mascot wants to be. It listens and thinks at the centre, works beside the
+    /// pointer, and rests in a corner. Once it is done it stays put, so that its words can be read.
     private var goal: CGPoint? {
+        if dive.phase == .idle { return corner }
+        if dive.phase == .listening || (!dive.acting && dive.marks.isEmpty && dive.mood == .thinking) { return CGPoint(x: home.frame.midX, y: home.frame.midY) }
         if let mark = dive.marks.first {
             let r = Self.flip(mark.rect.offsetBy(dx: dive.eyes.display.minX, dy: dive.eyes.display.minY))
             return CGPoint(x: r.minX - 40, y: r.midY)
@@ -115,7 +133,11 @@ final class Stage: NSObject {
         let now = CACurrentMediaTime()
         let dt = min(now - last, 1.0 / 30)
         last = now
-        companion.alphaValue = dive.question == nil ? 1 : 0
+        let mouse = NSEvent.mouseLocation
+        // At rest it lets the person see and click what is under it.
+        let near = dive.phase == .idle && hypot(mouse.x - place.x, mouse.y - place.y) < 70
+        let alpha = dive.question != nil ? 0 : near ? 0.12 : 1
+        if companion.alphaValue != alpha { companion.alphaValue = alpha }
         let frame = (NSScreen.screens.first { $0.frame.contains(place) } ?? screen).frame
         if let goal {
             let to = CGPoint(x: min(max(goal.x, frame.minX + 26), frame.maxX - 26), y: min(max(goal.y, frame.minY + 26), frame.maxY - 50))
@@ -123,15 +145,20 @@ final class Stage: NSObject {
             speed.y += ((to.y - place.y) * 420 - speed.y * 36) * dt
             place.x += speed.x * dt
             place.y += speed.y * dt
+            if hypot(to.x - place.x, to.y - place.y) < 0.1, hypot(speed.x, speed.y) < 1 { (place, speed) = (to, .zero) }
         }
         // The words need room.
         let edge = frame.maxX - CompanionView.reach - (side == .left ? 90 : 40)
-        let best: CompanionView.Side = !dive.acting && dive.marks.isEmpty ? .below : place.x > edge ? .left : .right
+        let best: CompanionView.Side = dive.phase == .idle ? .left : !dive.acting && dive.marks.isEmpty ? .below : place.x > edge ? .left : .right
         if best != side {
             side = best
             view?.rootView = content
         }
-        companion.setFrameOrigin(origin)
+        if companion.frame.origin != origin { companion.setFrameOrigin(origin) }
+        if dive.phase == .idle, abs(speed.x) + abs(speed.y) < 1 {
+            still += dt
+            if still > 0.5 { link.preferredFrameRateRange = Self.calm }
+        }
     }
 
     // MARK: The question and the marks

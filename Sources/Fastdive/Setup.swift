@@ -77,7 +77,7 @@ struct SetupView: View {
             VStack(spacing: 0) {
                 claude
                 Divider()
-                row("Microphone", "To hear you while the mascot listens. The sound stays on this Mac.", setup.ears) {
+                row("Microphone", "To hear its name and what you say. The sound stays on this Mac.", setup.ears) {
                     Button("Allow") { Voice.askToListen() }
                 }
                 Divider()
@@ -94,7 +94,7 @@ struct SetupView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(!(dive.link == .ready && setup.hands && setup.eyes && setup.ears))
-            Text("Press Control-Option-D and talk. Escape always stops.")
+            Text("Say “Fastdive” and what you want. Escape always stops.")
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(.secondary)
         }

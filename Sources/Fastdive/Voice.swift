@@ -3,24 +3,50 @@ import FastdiveKit
 import Observation
 import Speech
 
-/// Turns speech into text on this Mac. The sound goes nowhere else.
+/// Turns speech into text on this Mac. The sound goes nowhere else, and nothing of it is kept.
+///
+/// The ear can stay open all day. The recognizer runs only while somebody speaks, one
+/// utterance at a time.
 @MainActor
 @Observable
 final class Voice {
-    private(set) var on = false
+    /// The microphone is open.
+    private(set) var open = false
+    /// Somebody speaks right now, or was asked to.
+    private(set) var live = false
     /// How loud the person speaks, from 0 to 1.
     private(set) var level = 0.0
-    /// What was said so far. The end of it can still change.
-    @ObservationIgnored private(set) var text = ""
-    /// When the person last made a sound, and when the words last changed.
-    @ObservationIgnored private(set) var sounded = Date()
-    @ObservationIgnored private(set) var changed = Date()
+    /// What is in the way, in words for the person.
+    private(set) var problem: String?
+
+    /// When the utterance began, which `onWords` and `onEnd` are about.
+    @ObservationIgnored private(set) var began = Date()
+    /// The shortcut is held down, so a pause is not the end.
+    @ObservationIgnored var held = false
+    /// All words so far. The last ones can still change.
+    @ObservationIgnored var onWords: ((String) -> Void)?
+    /// All words, once the person is quiet. They can be none.
+    @ObservationIgnored var onEnd: ((String) -> Void)?
+    @ObservationIgnored var onProblem: ((String) -> Void)?
 
     @ObservationIgnored private var language: Locale?
     @ObservationIgnored private var format: AVAudioFormat?
+    @ObservationIgnored private var preparing = false
+    @ObservationIgnored private var names: [String] = []
     @ObservationIgnored private var ear: Ear?
-    @ObservationIgnored private var analyzer: SpeechAnalyzer?
-    @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private var now: Utterance?
+    /// The microphones that gave nothing since the last good one.
+    @ObservationIgnored private var dead: [String] = []
+    @ObservationIgnored private var using: String?
+    @ObservationIgnored private var again: Task<Void, Never>?
+
+    init() {
+        for change in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.choose() }
+            }
+        }
+    }
 
     static var allowed: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
 
@@ -33,16 +59,37 @@ final class Voice {
 
     /// Finds the person's language, and gets its speech model from Apple when it is not here yet.
     func prepare() async {
-        guard format == nil else { return }
-        let locale = await SpeechTranscriber.supportedLocale(equivalentTo: .current) ?? Locale(identifier: "en_US")
-        let module = Self.transcriber(locale)
-        do {
-            try await AssetInventory.assetInstallationRequest(supporting: [module])?.downloadAndInstall()
-            format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module])
-            language = locale
-        } catch {
-            NSLog("Fastdive has no speech model: %@", error.localizedDescription)
+        guard !preparing else { return }
+        preparing = true
+        defer { preparing = false }
+        let all = await Self.languages()
+        let here = Set(await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) })
+        // A model that is here already bridges the time until the best one has arrived.
+        if language == nil, let now = all.first(where: { here.contains($0.identifier(.bcp47)) }) { await speak(now) }
+        for best in all {
+            if best == language { return }
+            do {
+                try await AssetInventory.assetInstallationRequest(supporting: [Self.transcriber(best)])?.downloadAndInstall()
+                return await speak(best)
+            } catch {
+                NSLog("Fastdive has no speech model for %@: %@", best.identifier, error.localizedDescription)
+            }
         }
+    }
+
+    private func speak(_ locale: Locale) async {
+        guard let best = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [Self.transcriber(locale)]) else { return }
+        format = best
+        language = locale
+    }
+
+    /// The person's languages, best first. In India people mix languages in one sentence, and
+    /// one model knows them all together with English.
+    private static func languages() async -> [Locale] {
+        let supported = await SpeechTranscriber.supportedLocales
+        let mixed = Locale.current.region == .india ? supported.first { $0.identifier(.bcp47) == "mul-IN" } : nil
+        let own = await SpeechTranscriber.supportedLocale(equivalentTo: .current)
+        return [mixed, own, Locale(identifier: "en_US")].compactMap(\.self)
     }
 
     /// Waits a moment for a model that is on this Mac already. One that must come from Apple takes longer.
@@ -50,133 +97,193 @@ final class Voice {
         for _ in 0..<30 where format == nil { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
-    /// Starts to listen. `names` are words that people say here and dictionaries do not know.
-    /// The answer is nil, or what is in the way.
-    func start(names: [String], heard: @escaping (String) -> Void) -> String? {
-        guard !on else { return nil }
-        guard let language, let format else {
+    // MARK: The ear
+
+    /// Opens the microphone. `names` are words that people say here and dictionaries do not know.
+    func start(names: [String]) {
+        self.names = names
+        guard !open else { return }
+        guard let format else {
             Task { await prepare() }
-            return "macOS is still getting its speech model. Try again in a minute."
+            return report("macOS is still getting its speech model. Try again in a minute.")
         }
-        (text, sounded, changed) = ("", Date(), Date())
-        let ear = Ear(format: format) { [weak self] level, loud in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let self, self.ear != nil else { return }
-                    self.level = level
-                    if loud { self.sounded = Date() }
-                }
+        let ear = Ear(format: format)
+        ear.onSound = { [weak self] in self?.listen(to: $0) }
+        ear.onLevel = { [weak self] in self?.hear($0, $1) }
+        ear.onDead = { [weak self] in self?.next() }
+        self.ear = ear
+        open = true
+        choose()
+    }
+
+    func stop() {
+        drop()
+        again?.cancel()
+        ear?.close()
+        ear = nil
+        using = nil
+        problem = nil
+        open = false
+    }
+
+    /// Takes the best microphone, unless it is in use already.
+    func choose() {
+        dead = []
+        guard let best = Microphone.order.first else { return next() }
+        if best.uniqueID != using { use(best) }
+    }
+
+    /// This one gives nothing, so it is the turn of another.
+    private func next() {
+        guard open else { return }
+        if let using { dead.append(using) }
+        using = nil
+        if let other = Microphone.order.first(where: { !dead.contains($0.uniqueID) }) { return use(other) }
+        report("No microphone gives any sound. Choose one in the menu.")
+        again?.cancel()
+        again = Task {
+            try? await Task.sleep(for: .seconds(15))
+            if !Task.isCancelled { choose() }
+        }
+    }
+
+    private func use(_ device: AVCaptureDevice) {
+        using = device.uniqueID
+        ear?.open(device)
+    }
+
+    private func report(_ what: String) {
+        problem = what
+        onProblem?(what)
+    }
+
+    // MARK: An utterance
+
+    /// Listens from now on, without waiting for a voice.
+    func begin() {
+        drop()
+        asked = true
+        ear?.begin()
+    }
+
+    /// The person says that this is the end.
+    func finish() {
+        guard let u = now else { return }
+        now = nil
+        (live, level) = (false, 0)
+        ear?.end()
+        Task {
+            await u.settle()
+            if !u.dropped { onEnd?(u.text) }
+        }
+    }
+
+    /// Forgets what is being said.
+    func drop() {
+        asked = false
+        ear?.end()
+        now?.drop()
+        now = nil
+        (live, level) = (false, 0)
+    }
+
+    @ObservationIgnored private var asked = false
+
+    private func listen(to sound: AsyncStream<AnalyzerInput>) {
+        guard open, let language else { return }
+        now?.drop()
+        let u = Utterance(Self.transcriber(language), sound, names: names, asked: asked)
+        asked = false
+        u.onWords = { [weak self, unowned u] in
+            guard let self, self.now === u else { return }
+            self.onWords?($0)
+        }
+        now = u
+        began = Date()
+        live = true
+        Task {
+            while now === u {
+                try? await Task.sleep(for: .milliseconds(30))
+                if now === u, !held, u.over { finish() }
             }
         }
-        // The ear opens first, so that no word is lost while the recognizer wakes up.
-        do { try ear.open() } catch { return "The microphone does not answer." }
-        self.ear = ear
-        on = true
+    }
 
-        let transcriber = Self.transcriber(language)
-        let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .lingering))
-        self.analyzer = analyzer
-        reading = Task {
+    private func hear(_ level: Double, _ loud: Bool) {
+        if loud, problem != nil { problem = nil }
+        guard let now else { return }
+        self.level = level
+        if loud { now.voiced() }
+    }
+
+    fileprivate static func transcriber(_ locale: Locale) -> SpeechTranscriber {
+        SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+    }
+}
+
+/// One stretch of speech, from the first sound to a pause.
+@MainActor
+private final class Utterance {
+    private(set) var text = ""
+    private(set) var dropped = false
+    var onWords: ((String) -> Void)?
+
+    private let analyzer: SpeechAnalyzer
+    private var reading: Task<Void, Never>?
+    /// The person was asked to speak, so silence at the start is patience and not an end.
+    private let asked: Bool
+    private let start = Date()
+    private var spoke = false
+    private var sounded = Date()
+    private var changed = Date()
+
+    init(_ transcriber: SpeechTranscriber, _ sound: AsyncStream<AnalyzerInput>, names: [String], asked: Bool) {
+        self.asked = asked
+        spoke = !asked
+        analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
+        reading = Task { [analyzer] in
             let context = AnalysisContext()
             context.contextualStrings[.general] = names
             var settled = ""
             do {
                 try await analyzer.setContext(context)
-                try await analyzer.start(inputSequence: ear.sound)
+                try await analyzer.start(inputSequence: sound)
                 for try await result in transcriber.results {
-                    guard self.analyzer === analyzer else { return }
+                    guard !dropped else { return }
                     let piece = String(result.text.characters)
                     text = (settled + piece).trimmingCharacters(in: .whitespaces)
                     if result.isFinal { settled += piece }
                     changed = Date()
-                    if on, !text.isEmpty { heard(text) }
+                    if !text.isEmpty { onWords?(text) }
                 }
             } catch {
-                NSLog("Fastdive could not listen: %@", error.localizedDescription)
+                if !dropped { NSLog("Fastdive could not listen: %@", error.localizedDescription) }
             }
         }
-        return nil
     }
 
-    /// Stops listening, and gives the words once the last ones are settled.
-    func finish() async -> String {
-        close()
-        try? await analyzer?.finalizeAndFinishThroughEndOfInput()
+    func voiced() {
+        spoke = true
+        sounded = Date()
+    }
+
+    /// Whether the person is done. The recognizer writes its last words only when it is told
+    /// that the sound has ended, so no words yet does not mean that nothing was said.
+    var over: Bool {
+        guard spoke else { return Date().timeIntervalSince(start) > 7 }
+        if Date().timeIntervalSince(sounded) > 0.45 { return true }
+        // Only the room still makes a noise.
+        return !text.isEmpty && Date().timeIntervalSince(changed) > 2.5
+    }
+
+    /// Waits for the last words.
+    func settle() async {
+        try? await analyzer.finalizeAndFinishThroughEndOfInput()
         await reading?.value
-        analyzer = nil
-        return text
     }
 
-    func cancel() {
-        close()
-        guard let analyzer else { return }
-        self.analyzer = nil
-        Task { await analyzer.cancelAndFinishNow() }
+    func drop() {
+        dropped = true
+        Task { [analyzer] in await analyzer.cancelAndFinishNow() }
     }
-
-    private func close() {
-        ear?.close()
-        ear = nil
-        level = 0
-        on = false
-    }
-
-    private static func transcriber(_ locale: Locale) -> SpeechTranscriber {
-        SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-    }
-}
-
-/// The microphone, in the format that the recognizer wants. Its sound arrives on a thread of its own.
-private final class Ear: @unchecked Sendable {
-    let sound: AsyncStream<AnalyzerInput>
-    private let feed: AsyncStream<AnalyzerInput>.Continuation
-    private let format: AVAudioFormat
-    private let hear: (Double, Bool) -> Void
-    private let audio = AVAudioEngine()
-    private var converter: AVAudioConverter?
-    /// The noise of the room, in decibels.
-    private var room: Float = -45
-
-    init(format: AVAudioFormat, hear: @escaping (Double, Bool) -> Void) {
-        (sound, feed) = AsyncStream.makeStream()
-        self.format = format
-        self.hear = hear
-    }
-
-    func open() throws {
-        let input = audio.inputNode
-        let natural = input.outputFormat(forBus: 0)
-        guard natural.sampleRate > 0, natural.channelCount > 0 else { throw CocoaError(.featureUnsupported) }
-        input.installTap(onBus: 0, bufferSize: 1024, format: natural) { [self] buffer, _ in take(buffer) }
-        try audio.start()
-    }
-
-    func close() {
-        audio.inputNode.removeTap(onBus: 0)
-        audio.stop()
-        feed.finish()
-    }
-
-    private func take(_ buffer: AVAudioPCMBuffer) {
-        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
-        var sum: Float = 0
-        for i in 0..<Int(buffer.frameLength) { sum += samples[i] * samples[i] }
-        let loudness = 10 * log10(sum / Float(buffer.frameLength) + 1e-9)
-        // The room's noise is learned fast when it falls, and slowly when it rises.
-        let seconds = Float(Double(buffer.frameLength) / buffer.format.sampleRate)
-        room = max(loudness < room ? loudness : room + 3 * seconds, -70)
-        hear(Double(min(max((loudness - room - 6) / 30, 0), 1)), loudness > room + 10)
-
-        if converter == nil { converter = AVAudioConverter(from: buffer.format, to: format) }
-        let size = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 32
-        guard let converter, let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: size) else { return }
-        var given = false
-        converter.convert(to: out, error: nil) { _, status in
-            status.pointee = given ? .noDataNow : .haveData
-            defer { given = true }
-            return given ? nil : buffer
-        }
-        if out.frameLength > 0 { feed.yield(AnalyzerInput(buffer: out)) }
-    }
-
 }

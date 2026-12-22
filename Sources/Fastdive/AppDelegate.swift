@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let state = switch dive.link {
-        case .ready: dive.ready ? "Connected to Claude Code" : "Needs your permission"
+        case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Listening for “Fastdive”" : "Listening" : "Connected to Claude Code")
         case .checking, .starting: "Connecting to Claude Code…"
         case .missing: "Claude Code is not installed"
         case .signedOut: "Claude Code is signed out"
@@ -91,6 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         ask.keyEquivalent = "d"
         ask.keyEquivalentModifierMask = [.control, .option]
         add(menu, "Start Over", #selector(forget))
+        menu.addItem(.separator())
+        add(menu, "Always Listen", #selector(always), on: dive.always)
+        if dive.always { add(menu, "Only When I Say “Fastdive”", #selector(formal), on: dive.formal) }
+        menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphones()
         menu.addItem(.separator())
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
@@ -109,6 +113,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return item
     }
 
+    private func microphones() -> NSMenu {
+        let menu = NSMenu()
+        add(menu, "Automatic", #selector(microphone), on: Microphone.chosen == nil)
+        menu.addItem(.separator())
+        for device in Microphone.all {
+            add(menu, device.localizedName, #selector(microphone), on: Microphone.chosen == device.uniqueID).representedObject = device.uniqueID
+        }
+        return menu
+    }
+
+    @objc private func microphone(_ item: NSMenuItem) {
+        Microphone.chosen = item.representedObject as? String
+        dive.voice.choose()
+    }
+
+    @objc private func always() { dive.always.toggle() }
+    @objc private func formal() { dive.formal.toggle() }
     @objc private func ask() { dive.listen() }
     @objc private func stop() { dive.stop() }
     @objc private func forget() { dive.forget() }

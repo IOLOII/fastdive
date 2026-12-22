@@ -1,0 +1,156 @@
+import AVFoundation
+import CoreAudio
+import Speech
+
+/// The microphones that Fastdive may use.
+enum Microphone {
+    static var all: [AVCaptureDevice] {
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+    }
+
+    /// The one that the person chose in the menu, or nil for the best one.
+    static var chosen: String? {
+        get { UserDefaults.standard.string(forKey: "microphone") }
+        set { UserDefaults.standard.set(newValue, forKey: "microphone") }
+    }
+
+    /// The ones to try, best first. The Mac's own comes before the system's choice: an open
+    /// headset microphone turns the music in it into a phone call.
+    static var order: [AVCaptureDevice] {
+        let all = all
+        let wanted = [all.first { $0.uniqueID == chosen }, all.first { $0.transportType == kAudioDeviceTransportTypeBuiltIn }, AVCaptureDevice.default(for: .audio)]
+        return wanted.compactMap(\.self).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+}
+
+/// An open microphone. It keeps the last second in memory, and gives sound away only from the
+/// moment that somebody speaks until it is told to end.
+final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+    /// Somebody speaks, or `begin` was called: this is the sound.
+    var onSound: (@MainActor (AsyncStream<AnalyzerInput>) -> Void)?
+    /// How loud it is, from 0 to 1, and whether that is a voice. It comes only while sound is given away.
+    var onLevel: (@MainActor (Double, Bool) -> Void)?
+    /// The microphone gives nothing at all, not even the noise of a room.
+    var onDead: (@MainActor () -> Void)?
+
+    private let format: AVAudioFormat
+    private let queue = DispatchQueue(label: "co.velofy.fastdive.ear", qos: .userInteractive)
+    // All of the rest belongs to the queue.
+    private var session: AVCaptureSession?
+    private var feed: AsyncStream<AnalyzerInput>.Continuation?
+    private var past: [AVAudioPCMBuffer] = []
+    /// The noise of the room, in decibels.
+    private var room: Float = -45
+    /// Seconds of voice, which fade fast, so that a key click is not a word.
+    private var voice = 0.0
+    private var zeros = 0.0
+    private var alive = false
+    private var peak = (level: 0.0, loud: false, seconds: 0.0)
+
+    init(format: AVAudioFormat) { self.format = format }
+
+    func open(_ device: AVCaptureDevice) {
+        queue.async { [self] in
+            shut()
+            let session = AVCaptureSession()
+            let output = AVCaptureAudioDataOutput()
+            output.audioSettings = format.settings
+            output.setSampleBufferDelegate(self, queue: queue)
+            guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input), session.canAddOutput(output) else {
+                return tell { $0.onDead?() }
+            }
+            session.addInput(input)
+            session.addOutput(output)
+            (room, voice, zeros, alive) = (-45, 0, 0, false)
+            self.session = session
+            session.startRunning()
+            if !session.isRunning { tell { $0.onDead?() } }
+        }
+    }
+
+    func close() {
+        queue.async { [self] in
+            stopFeeding()
+            shut()
+        }
+    }
+
+    /// Gives sound away from now on, without waiting for a voice.
+    func begin() {
+        queue.async { [self] in
+            stopFeeding()
+            startFeeding()
+        }
+    }
+
+    func end() { queue.async { [self] in stopFeeding() } }
+
+    private func shut() {
+        session?.stopRunning()
+        session = nil
+    }
+
+    private func startFeeding() {
+        let (sound, feed) = AsyncStream<AnalyzerInput>.makeStream()
+        self.feed = feed
+        for buffer in past { feed.yield(AnalyzerInput(buffer: buffer)) }
+        past = []
+        peak = (0, false, 0)
+        tell { $0.onSound?(sound) }
+    }
+
+    private func stopFeeding() {
+        feed?.finish()
+        feed = nil
+        voice = 0
+    }
+
+    private func tell(_ what: @escaping @MainActor (Ear) -> Void) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { what(self) } }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let count = AVAudioFrameCount(sample.numSamples)
+        guard count > 0, session != nil, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { return }
+        buffer.frameLength = count
+        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(count), into: buffer.mutableAudioBufferList) == noErr,
+              buffer.int16ChannelData != nil else { return }
+        take(buffer)
+    }
+
+    private func take(_ buffer: AVAudioPCMBuffer) {
+        let samples = buffer.int16ChannelData![0], count = buffer.frameLength
+        let seconds = Double(count) / format.sampleRate
+        var sum: Float = 0
+        for i in 0..<Int(count) { sum += Float(samples[i]) * Float(samples[i]) }
+
+        // A room is never perfectly quiet, but a headset that lies in its case is.
+        zeros = sum == 0 ? zeros + seconds : 0
+        alive = alive || sum > 0
+        if zeros > (alive ? 8 : 1.2) {
+            zeros = 0
+            tell { $0.onDead?() }
+        }
+
+        let loudness = 10 * log10(sum / Float(count) / 1_073_741_824 + 1e-9)
+        // The room's noise is learned fast when it falls, and slowly when it rises.
+        room = max(loudness < room ? loudness : room + 3 * Float(seconds), -70)
+        let loud = loudness > max(room + 10, -58)
+        voice = min(max(voice + (loud ? seconds : -seconds / 2), 0), 0.3)
+
+        if let feed {
+            feed.yield(AnalyzerInput(buffer: buffer))
+            let level = Double(min(max((loudness - room - 6) / 30, 0), 1))
+            peak = (max(peak.level, level), peak.loud || loud, peak.seconds + seconds)
+            if peak.seconds > 0.03 {
+                let now = peak
+                peak = (0, false, 0)
+                tell { $0.onLevel?(now.level, now.loud) }
+            }
+        } else {
+            past.append(buffer)
+            while past.count > 1, past.reduce(0, { $0 + Double($1.frameLength) }) > format.sampleRate { past.removeFirst() }
+            if voice > 0.1 { startFeeding() }
+        }
+    }
+}

@@ -7,6 +7,7 @@ use crate::engine::{Engine, Out};
 use crate::face::{Face, Mood};
 use crate::json::{self, Value};
 use crate::motion;
+use crate::name;
 use crate::quick;
 use crate::step::{self, Keys, Verb};
 use crate::wire::Reader;
@@ -26,6 +27,8 @@ pub fn run() -> Vec<&'static str> {
     check(keys_are_read(), "keys are read");
     check(only_web_addresses_open(), "only web addresses open");
     check(plain_requests_need_no_model(), "plain requests need no model");
+    check(the_name_is_heard(), "the name is heard");
+    check(requests_sound_like_requests(), "requests sound like requests");
     check(steps_are_read_as_they_are_written(), "steps are read as they are written");
     check(the_pointer_lands_on_the_target(), "the pointer lands on the target");
     check(the_face_is_steady(), "the face is steady");
@@ -102,10 +105,13 @@ fn plain_requests_need_no_model() -> bool {
         None => false,
     };
     is("Open Safari.", Verb::OpenApp, "Safari") && is("please open chrome", Verb::OpenApp, "Google Chrome")
+        && is("Notes kholo.", Verb::OpenApp, "Notes") && is("chrome open kar do", Verb::OpenApp, "Google Chrome") && is("scroll karo neeche", Verb::Scroll, "")
         && is("go to velofy.co", Verb::OpenUrl, "https://velofy.co") && is("scroll down", Verb::Scroll, "")
         && quick::read("open safari and go to velofy.co", &apps).is_none() && quick::read("open the last mail", &apps).is_none()
         && quick::is_lesson("Show me how to add a folder") && quick::is_lesson("Where do I turn on dark mode?") && !quick::is_lesson("Show the sidebar")
         && quick::is_stop("Stop!") && !quick::is_stop("stop the timer")
+        && quick::is_objection("No, the small one") && quick::is_objection("wait") && quick::is_objection("nahi yaar") && !quick::is_objection("now save it")
+        && !quick::is_objection("note this") && quick::is_stop("Ruko.") && !quick::is_stop("ruko mat")
 }
 
 fn steps_are_read_as_they_are_written() -> bool {
@@ -345,6 +351,27 @@ fn a_checkbox_sends_nothing() -> bool {
     p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":5}]}");
     p.here(NOTES, ",\"hit\":{\"r\":\"AXCheckBox\",\"n\":\"Send me news\"}");
     p.times("ask") == 0 && p.times("step") == 1
+}
+
+fn requests_sound_like_requests() -> bool {
+    let yes = ["Open Notes and write milk", "please close this tab", "Can you add Mira from Delhi", "turn off dark mode", "Show me how to change the plan",
+        "how do I export this", "yaar ye wala form fill kar do", "notes kholo", "is mail ka reply likho", "mujhe dikhao plan kaise change karte hain, dikhao"];
+    let no = ["I think we should have lunch at noon", "what do you want to do", "yes that is what I do", "so how was your day", "check it out", "he said open the door",
+        "can you", "open", "kya kar raha hai tu", "we will see", ""];
+    yes.iter().all(|s| name::is_request(s)) && !no.iter().any(|s| name::is_request(s))
+}
+
+/// The spellings are what the recognizer of macOS wrote for five voices.
+fn the_name_is_heard() -> bool {
+    let is = |said: &str, request: &str| match name::called(said) {
+        Some(at) => said.get(at..) == Some(request),
+        None => false,
+    };
+    let quiet = |said: &str| name::called(said).is_none();
+    is("Fast dive, open notes.", "open notes.") && is("Hey, fast dive. Scroll down.", "Scroll down.") && is("Fest dive, open Notes", "open Notes")
+        && is("Fastdive", "") && is("so I said yes. Fast dive, stop", "stop") && is("fast dive no wait, Fastdive ouvre l’été", "ouvre l’été")
+        && is("Hey fast five open Mail", "open Mail") && is("Hey, fast die, save it", "save it") && quiet("not that fast, guy") && quiet("we need a fast drive home") && quiet("a deep dive into the plan")
+        && quiet("the first five people") && quiet("not so fast") && quiet("") && quiet("…")
 }
 
 /// Claude may use a number from an earlier list, as long as the control is still there.
