@@ -83,6 +83,7 @@ final class Form: NSObject, NSApplicationDelegate {
     private let name = NSTextField(string: "")
     private let city = NSTextField(string: "")
     private let plan = NSPopUpButton()
+    private let state = NSTextField(labelWithString: "")
     private let news = NSButton(checkboxWithTitle: "Send news every month", target: nil, action: nil)
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -107,6 +108,7 @@ final class Form: NSObject, NSApplicationDelegate {
             return b
         })
         buttons.spacing = 12
+        buttons.addArrangedSubview(state)
         let all = NSStackView(views: [grid, buttons])
         all.orientation = .vertical
         all.alignment = .trailing
@@ -138,6 +140,7 @@ final class Form: NSObject, NSApplicationDelegate {
     }
 
     @objc private func press(_ button: NSButton) {
+        state.stringValue = button.title == "Save" ? "Saved" : "Deleted"
         print("\(button.title): name=\(name.stringValue) city=\(city.stringValue) news=\(news.state == .on) plan=\(plan.titleOfSelectedItem ?? "")")
         fflush(stdout)
     }
