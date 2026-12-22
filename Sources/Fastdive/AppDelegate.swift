@@ -78,10 +78,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let state = switch dive.link {
-        case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Listening for “Fastdive”" : "Listening" : "Connected to Claude Code")
-        case .checking, .starting: "Connecting to Claude Code…"
-        case .missing: "Claude Code is not installed"
-        case .signedOut: "Claude Code is signed out"
+        case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Listening for “Fastdive”" : "Listening" : "Connected to \(dive.brain.name)")
+        case .checking, .starting: "Connecting to \(dive.brain.name)…"
+        case .missing: dive.brain == .code ? "Claude Code is not installed" : "\(dive.brain.name) needs a key"
+        case .signedOut: dive.brain == .code ? "Claude Code is signed out" : "\(dive.brain.name) does not accept the key"
         case .offline: "Claude Code does not start"
         }
         menu.addItem(withTitle: state, action: nil, keyEquivalent: "")
@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, "Always Listen", #selector(always), on: dive.always)
         if dive.always { add(menu, "Only When I Say “Fastdive”", #selector(formal), on: dive.formal) }
         menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphones()
+        menu.addItem(withTitle: "Thinks With", action: nil, keyEquivalent: "").submenu = brains()
         menu.addItem(.separator())
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
@@ -126,6 +127,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func microphone(_ item: NSMenuItem) {
         Microphone.chosen = item.representedObject as? String
         dive.voice.choose()
+    }
+
+    private func brains() -> NSMenu {
+        let menu = NSMenu()
+        for brain in Brain.allCases {
+            add(menu, brain.name, #selector(think), on: dive.brain == brain).representedObject = brain
+        }
+        return menu
+    }
+
+    @objc private func think(_ item: NSMenuItem) {
+        guard let brain = item.representedObject as? Brain else { return }
+        dive.brain = brain
+        if brain.lacksKey { dive.setUp() }
     }
 
     @objc private func always() { dive.always.toggle() }

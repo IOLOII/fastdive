@@ -19,7 +19,7 @@ public enum ClaudeCode {
     }
 
     /// Whether the CLI is there and signed in.
-    public static func check() -> (state: State, path: String?) {
+    public static func check() -> (state: State, means: String?) {
         guard let path = find() else { return (.missing, nil) }
         let (status, out) = run(path, ["auth", "status"], timeout: 10)
         let json = (try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any]
@@ -61,7 +61,8 @@ public enum ClaudeCode {
 
 /// One running `claude`, spoken to line by line over its own pipes.
 @MainActor
-public final class ClaudeSession {
+public final class ClaudeSession: Session {
+    private let path: String
     private var process: Process?
     private var input: FileHandle?
     private let writer = DispatchQueue(label: "co.velofy.fastdive.write")
@@ -70,12 +71,13 @@ public final class ClaudeSession {
     public var onLine: ((Data) -> Void)?
     public var onClose: ((String) -> Void)?
 
-    public init() {
+    public init(path: String) {
+        self.path = path
         // Writing to a process that just died must not take the app with it.
         signal(SIGPIPE, SIG_IGN)
     }
 
-    public func start(path: String, arguments: [String], environment: [String: String]) {
+    public func start(arguments: [String], environment: [String: String]) {
         stop()
         run += 1
         let run = run
@@ -132,22 +134,6 @@ public final class ClaudeSession {
         process?.terminate()
         process = nil
         input = nil
-    }
-}
-
-/// Cuts a stream of bytes into lines.
-private final class Lines: @unchecked Sendable {
-    private var rest = Data()
-    private let done: ([Data]) -> Void
-
-    init(done: @escaping ([Data]) -> Void) { self.done = done }
-
-    func add(_ data: Data) {
-        guard let end = data.lastIndex(of: 10) else { return rest.append(data) }
-        rest.append(data[data.startIndex...end])
-        let lines = rest.split(separator: 10).map { Data($0) }
-        rest = Data(data[data.index(after: end)...])
-        done(lines)
     }
 }
 
