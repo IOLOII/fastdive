@@ -12,8 +12,10 @@ public final class Eyes: @unchecked Sendable {
         public var picture: Data?
     }
 
-    /// The longest side of a picture. Claude reads one of this size without shrinking it.
-    private static let longest: CGFloat = 1568
+    /// The longest side of a picture, and its JPEG quality. A full page of text stays readable, and
+    /// the picture stays near 200 KB: a larger one is still on its way when Claude could have begun.
+    private static let longest: CGFloat = 1280
+    private static let quality = 0.45
     private static let mostNodes = 900
     private static let mostSeconds = 0.22
 
@@ -266,7 +268,7 @@ public final class Eyes: @unchecked Sendable {
         }
         let data = NSMutableData()
         guard let to = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(to, image, [kCGImageDestinationLossyCompressionQuality: 0.62] as CFDictionary)
+        CGImageDestinationAddImage(to, image, [kCGImageDestinationLossyCompressionQuality: Self.quality] as CFDictionary)
         guard CGImageDestinationFinalize(to) else { return nil }
         // Places in the list are always in pixels of the whole picture.
         return (data as Data, part == nil ? image.width : Int(CGFloat(display.width) * min(Self.longest / CGFloat(max(display.width, display.height)), 1)))

@@ -34,6 +34,7 @@ pub fn run() -> Vec<&'static str> {
     check(the_face_is_steady(), "the face is steady");
     check(a_request_runs(), "a request runs");
     check(steps_start_early_and_run_once(), "steps start early and run once");
+    check(closing_words_come_with_the_steps(), "closing words come with the steps");
     check(clicks_stay_on_the_screen(), "clicks stay on the screen");
     check(sending_asks_first(), "sending asks first");
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
@@ -316,6 +317,45 @@ fn steps_start_early_and_run_once() -> bool {
     p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"type\",\"text\":\"hello\"}]}");
     p.ok();
     early && waits && p.times("step") == 2 && p.last("see")
+}
+
+/// A request whose call says its closing words, up to Claude's second look.
+fn said_with_the_steps() -> Play {
+    let mut p = Play::new("write hello", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}],\"say\":\"Made a note.\"}");
+    p.here(NOTES, "");
+    p.ok();
+    p.screen(NOTES, "[]");
+    p
+}
+
+fn text(more: &str) -> String {
+    format!("{{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"text_delta\",\"text\":\"{}\"}}}}}}", more)
+}
+
+fn closing_words_come_with_the_steps() -> bool {
+    let mut p = said_with_the_steps();
+    let early = p.newest("say").get("text").str() == "Made a note." && p.newest("mood").get("mood").str() == "thinking" && p.times("done") == 0;
+    p.line(&text("ok"));
+    p.ends("ok");
+    let kept = p.times("say") == 1 && p.newest("done").get("text").str() == "Made a note." && p.newest("done").get("ok").is_true();
+    // The screen shows something else, so Claude takes its words back.
+    let mut q = said_with_the_steps();
+    q.line(&text("The note was not made."));
+    let corrected = q.newest("say").get("text").str() == "The note was not made.";
+    q.ends("The note was not made.");
+    let told = q.newest("done").get("text").str() == "The note was not made.";
+    // The person takes the mouse before the second look is over.
+    let mut r = said_with_the_steps();
+    r.event("{\"type\":\"stop\"}");
+    let calm = r.last("done") && r.newest("done").get("text").str() == "Made a note." && r.times("stopped") == 0;
+    // A step that failed leaves nothing to say.
+    let mut s = Play::new("write hello", "");
+    s.screen(NOTES, NODES);
+    s.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":99}],\"say\":\"Made a note.\"}");
+    s.screen(NOTES, NODES);
+    early && kept && corrected && told && calm && s.times("say") == 0
 }
 
 fn clicks_stay_on_the_screen() -> bool {

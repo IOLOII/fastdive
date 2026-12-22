@@ -109,6 +109,9 @@ pub struct Engine {
     quick: Option<Step>,
     typed: String,
     said: String,
+    /// Words that came with the steps and are on the screen, while Claude still compares them
+    /// with what the steps did.
+    promise: String,
     ran: u64,
     reads: u64,
     /// What Claude should know with the next request.
@@ -141,6 +144,7 @@ impl Engine {
             quick: None,
             typed: String::new(),
             said: String::new(),
+            promise: String::new(),
             ran: 0,
             reads: 0,
             notes: Vec::new(),
@@ -342,6 +346,12 @@ impl Engine {
                 (None, _) => (String::new(), false),
             };
             self.out.push(Out::Line(wire::result(to, &format!("{}\n{}", head, list), picture, failed)));
+            let say = words::clip(call.input.get("say").str(), 200);
+            if call.name.as_str() == "act" && !failed && !say.is_empty() && self.calls.is_empty() {
+                // The person can read it now. The happy face waits for Claude's second look.
+                self.tell("say", json::object().text("text", &say));
+                self.promise = say;
+            }
             self.mood("thinking");
         }
         self.advance();
@@ -719,8 +729,14 @@ impl Engine {
             self.active = false;
             self.owed += 1;
             self.out.push(Out::Line(wire::interrupt(self.turn)));
-            self.notes.push(format!("(The user stopped the last request, \"{}\".)", words::clip(&self.asked, 200)));
+            let asked = words::clip(&self.asked, 200);
+            self.notes.push(if self.promise.is_empty() {
+                format!("(The user stopped the last request, \"{}\".)", asked)
+            } else {
+                format!("(Before this, the user asked \"{}\" and it was done.)", asked)
+            });
         }
+        self.promise.clear();
         let calls = std::mem::take(&mut self.calls);
         for call in calls.iter() {
             if let Some(to) = &call.reply {
@@ -734,8 +750,12 @@ impl Engine {
 
     fn stop(&mut self) {
         let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
+        let said = self.promise.clone();
         self.halt();
-        if busy {
+        if !said.is_empty() {
+            // The work was done and said, so the person only takes the Mac back.
+            self.finish(true, &said);
+        } else if busy {
             self.tell("stopped", json::object());
         }
     }
@@ -743,6 +763,7 @@ impl Engine {
     fn finish(&mut self, ok: bool, text: &str) {
         self.doing = Doing::Nothing;
         self.stopped = true;
+        self.promise.clear();
         self.calls.clear();
         self.mood(if ok { "happy" } else { "sorry" });
         let ran = self.ran;
@@ -780,9 +801,13 @@ impl Engine {
             Said::Text(more) => {
                 self.said.push_str(&more);
                 let said = self.said.clone();
-                self.tell("say", json::object().text("text", &said));
+                if !self.agrees(&said) {
+                    self.promise.clear();
+                    self.tell("say", json::object().text("text", &said));
+                }
             }
             Said::ToolBegins { tool, name } => {
+                self.promise.clear();
                 self.mood("working");
                 self.calls.push(Call::new(self.turn, tool, name));
             }
@@ -799,6 +824,11 @@ impl Engine {
             }
             Said::Nothing => {}
         }
+    }
+
+    /// Whether these words only confirm what the person has already read.
+    fn agrees(&self, said: &str) -> bool {
+        !self.promise.is_empty() && matches!(said.trim().to_lowercase().as_str(), "" | "o" | "ok" | "ok.")
     }
 
     /// The call is complete. Steps that were read while it was written are not read again.
@@ -837,6 +867,7 @@ impl Engine {
             return;
         }
         let said = if text.is_empty() { self.said.clone() } else { String::from(text) };
+        let said = if ok && self.agrees(&said) { self.promise.clone() } else { said };
         let said = if said.is_empty() && !ok { String::from("Something went wrong with Claude Code. Please ask again.") } else { said };
         self.finish(ok, &said);
         if self.reads > LONG_SESSION {

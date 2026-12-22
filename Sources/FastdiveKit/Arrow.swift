@@ -51,7 +51,7 @@ public enum Arrow {
         let (smile, mouth) = (Double(pose.smile), min(max(Double(pose.mouth), 0), 1))
         let half = 0.105 + 0.035 * joy - 0.03 * mouth
         let place = CGAffineTransform(translationX: 0.02 * x, y: 0.325 + 0.02 * y)
-        func lip(_ open: Double) -> [CGPoint] { along.map { t in CGPoint(x: half * t, y: 0.06 * smile * (1 - t * t) + open * mouth * (1 - t * t).squareRoot()) } }
+        func lip(_ open: Double) -> [CGPoint] { along.map { t in CGPoint(x: half * t, y: 0.06 * smile * (1 - 0.8 * mouth) * (1 - t * t) + open * mouth * (1 - t * t).squareRoot()) } }
         if mouth > 0.02 {
             line(0.052, place, closed: true, lip(-0.03) + lip(0.13).reversed())
         } else {

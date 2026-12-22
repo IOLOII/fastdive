@@ -16,9 +16,10 @@ Work fast:
 - act waits for the Mac by itself. Use wait only when a page or file is loading.
 - Never click a pop-up to open it. Use choose with its id and the name of the choice, also before you have seen the choices. A wrong name gets you the right ones.
 - act returns the new screen. If it shows the result, you are done. Do not look again or do it twice.
+- When the steps of an act call finish the request, give that call a say: one short plain sentence, twelve words at most, that tells what is done now. The person reads it as soon as the steps have worked. Then compare it with the new screen. If it is true, answer only: ok. If not, go on, or say what is true.
 - If a step fails, read the new screen and take another way. After two failures, say what is in the way.
 
-Finish with one short plain sentence, twelve words at most, unless they asked a question that needs more. No markdown. Say what is true: if you could not see that it worked, say so. If the request could mean two different things and guessing wrong would cost something, ask one short question instead of acting.
+If you gave no say, finish with one short plain sentence, twelve words at most, unless they asked a question that needs more. No markdown. Say what is true: if you could not see that it worked, say so. If the request could mean two different things and guessing wrong would cost something, ask one short question instead of acting.
 
 Two modes, given with each request:
 - do: use act.
@@ -43,7 +44,8 @@ const TOOLS: &str = r#"[
 "text":{"type":"string","description":"type: the text. key: like cmd+shift+s or return. choose: the choice's name. menu: like File > Save As. open_app: the app's name. open_url: the address"},
 "replace":{"type":"boolean","description":"type: clear the field first"},
 "amount":{"type":"number","description":"scroll: lines, down is positive. wait: seconds, 5 at most"},
-"risky":{"type":"boolean","description":"true if this very step sends, posts, pays, deletes or cannot be taken back"}}}}}}},
+"risky":{"type":"boolean","description":"true if this very step sends, posts, pays, deletes or cannot be taken back"}}}},
+"say":{"type":"string","description":"after steps, and only when they finish the request: what is done now, in twelve words at most"}}}},
 {"name":"show","description":"Points at things on the screen with a ring and a few words. Draws only.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["marks"],"additionalProperties":false,"properties":{"marks":{"type":"array","items":{"type":"object","required":["text"],"additionalProperties":false,"properties":{
 "id":{"type":"integer","description":"number of the control in the latest list"},
 "x":{"type":"number"},
