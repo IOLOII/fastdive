@@ -1,4 +1,4 @@
-/* Two rooms, one ball. Everything is ink, white, or the ball's own grey. */
+/* Two rooms, one pointer. Everything is ink or paper, and only the mascot has a colour. */
 @font-face { font-family: "Parkinsans"; src: url("fonts/parkinsans.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
 @font-face { font-family: "Commit Mono"; src: url("fonts/commit-mono.woff2") format("woff2"); font-weight: 200 700; font-display: swap; }
 :root {
@@ -12,11 +12,11 @@
   --z-raised: 10; --z-nav: 300; --z-guide: 700;
   --font-display: "Parkinsans", system-ui, sans-serif; --font-body: "Parkinsans", system-ui, sans-serif; --font-code: "Commit Mono", ui-monospace, monospace;
   --radius-card: 28px; --radius-inner: 18px; --radius-pill: 999px; --rule-hair: 1px; --tracking-display: -0.035em;
-  --shadow-words: inset 0 0 0 1px oklch(100% 0 0 / 0.14), 0 6px 20px oklch(0% 0 0 / 0.22); --shadow-ball: drop-shadow(0 3px 8px oklch(0% 0 0 / 0.35));
+  --shadow-words: inset 0 0 0 1px oklch(100% 0 0 / 0.14), 0 6px 20px oklch(0% 0 0 / 0.22); --shadow-mascot: drop-shadow(0 3px 8px oklch(0% 0 0 / 0.35));
   --color-night: oklch(20.8% 0.003 286); --color-night-2: oklch(26.5% 0.004 286); --color-night-ink: oklch(97% 0.002 286); --color-night-muted: oklch(76% 0.004 286);
   --color-paper: oklch(90.5% 0.002 286); --color-paper-2: oklch(95.5% 0.001 286); --color-paper-3: oklch(86% 0.003 286);
   --color-ink: oklch(20.8% 0.003 286); --color-ink-2: oklch(35% 0.004 286); --color-muted: oklch(43% 0.004 286);
-  --color-rule: oklch(76% 0.003 286);
+  --color-rule: oklch(76% 0.003 286); --color-mascot: oklch(67.6% 0.197 36);
   --color-accent: var(--color-ink); --color-accent-ink: oklch(97% 0.002 286); --color-focus: var(--color-ink);
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {

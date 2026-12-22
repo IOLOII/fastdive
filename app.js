@@ -1,4 +1,4 @@
-import { Ball } from './ball.js'
+import { Arrow, tip } from './arrow.js'
 
 const $ = (s, from = document) => from.querySelector(s)
 const root = document.documentElement
@@ -13,15 +13,15 @@ $('.switch').addEventListener('click', () => {
   try { localStorage.setItem('light', root.dataset.theme) } catch {}
 })
 
-// The ball watches the pointer, or the small one while that works
+// The big mascot watches the pointer, or the small one while that works
 
-const big = new Ball($('.ball'))
-const guide = $('.guide'), arrow = $('.arrow'), words = $('p', guide), ring = $('.ring'), heard = $('.heard')
+const big = new Arrow($('.pointer'))
+const guide = $('.guide'), words = $('p', guide), ink = $('.ink path'), heard = $('.heard')
 guide.hidden = false
-const small = new Ball($('canvas', guide), 1.28)
+const small = new Arrow($('canvas', guide))
 guide.hidden = true
 
-let mouse = null, tip = [0, 0], place = [0, 0], speed = [0, 0], seen = true, last = 0
+let mouse = null, at = [0, 0], seen = true, last = 0
 
 addEventListener('pointermove', e => { if (e.pointerType !== 'touch') mouse = [e.clientX, e.clientY] }, { passive: true })
 document.addEventListener('pointerleave', () => { mouse = null })
@@ -34,25 +34,21 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, .05), working = !guide.hidden
   last = now
   if (seen) {
-    const at = working ? place : mouse, [x, y] = middle(big.canvas)
+    const to = working ? at : mouse, [x, y] = middle(big.canvas)
     // With nobody there, it looks around a little.
-    big.look = at ? [(at[0] - x) / 620, (at[1] - y) / 480] : [Math.sin(now / 1900) * .7, -.35 + Math.sin(now / 2700) * .35]
+    big.look = to ? [(to[0] - x) / 620, (to[1] - y) / 480] : [-.35 + Math.sin(now / 1900) * .5, -.2 + Math.sin(now / 2700) * .35]
     big.step(dt, now)
     big.draw()
   }
   if (working) {
-    const to = [Math.min(tip[0] + 40, innerWidth - 30), Math.min(tip[1] + 34, innerHeight - 30)]
-    for (let i = 0; i < 2; i++) {
-      speed[i] += ((to[i] - place[i]) * 420 - speed[i] * 36) * Math.min(dt, .033)
-      place[i] += speed[i] * Math.min(dt, .033)
-    }
-    small.look = [(tip[0] - place[0]) / 60, (tip[1] - place[1]) / 60]
+    small.look = [-.8, -.8]
     small.step(dt, now)
     small.draw()
-    arrow.style.transform = `translate(${tip[0] - 3}px, ${tip[1] - 2}px)`
-    small.canvas.style.transform = `translate(${place[0] - 27}px, ${place[1] - 27}px)`
-    const left = place[0] + 32 + words.offsetWidth > innerWidth - 8
-    words.style.transform = `translate(${left ? place[0] - 32 - words.offsetWidth : place[0] + 32}px, ${place[1] - words.offsetHeight / 2}px)`
+    // Its tip is what points.
+    const size = small.canvas.clientWidth, reach = size / 2 / small.room, x = at[0] - (tip[0] - .08) * reach, y = at[1] - tip[1] * reach
+    small.canvas.style.transform = `translate(${x - size / 2}px, ${y - size / 2}px)`
+    const left = x + 30 + words.offsetWidth > innerWidth - 8
+    words.style.transform = `translate(${left ? at[0] - 14 - words.offsetWidth : x + 30}px, ${y - words.offsetHeight / 2}px)`
   }
   running = (seen && !still.matches) || working
   if (running) requestAnimationFrame(frame)
@@ -73,35 +69,55 @@ class Stopped extends Error {}
 const live = mine => { if (mine !== turn) throw new Stopped() }
 const pause = async (mine, ms) => { await wait(ms); live(mine) }
 
-async function glide(mine, el, at = [.5, .5]) {
+async function glide(mine, el, spot = [.5, .5]) {
   const r0 = el.getBoundingClientRect()
   if (r0.top < 90 || r0.bottom > innerHeight - 90) {
     el.scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth', block: 'center' })
     for (let y = NaN, same = 0; same < 6;) { await pause(mine, 40); same = scrollY === y ? same + 1 : 0; y = scrollY }
   }
-  const r = el.getBoundingClientRect(), from = [...tip], to = [r.left + r.width * at[0], r.top + r.height * at[1]]
-  const time = still.matches ? 0 : 520
+  const r = el.getBoundingClientRect(), from = [...at], to = [r.left + r.width * spot[0], r.top + r.height * spot[1]]
+  await over(mine, 480, t => { const e = 1 - (1 - t) ** 3; at = [from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e] })
+}
+
+/** Calls `each` with 0 to 1 while `ms` pass. */
+async function over(mine, ms, each) {
   for (let start = performance.now(), t = 0; t < 1;) {
-    t = time ? Math.min((performance.now() - start) / time, 1) : 1
-    const e = 1 - (1 - t) ** 3
-    tip = [from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e]
+    t = still.matches ? 1 : Math.min((performance.now() - start) / ms, 1)
+    each(t)
     await new Promise(requestAnimationFrame)
     live(mine)
   }
 }
 
+/** Draws by hand, with the mascot as the pen. The ink lies on the page and scrolls with it. */
+async function scribble(mine, points, ms) {
+  const mid = (a, b) => `${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2}`
+  ink.setAttribute('d', `M${points[0].join(' ')}` + points.slice(1, -1).map((p, i) => `Q${p.join(' ')} ${i + 3 === points.length ? points.at(-1).join(' ') : mid(p, points[i + 2])}`).join(''))
+  const length = ink.getTotalLength()
+  ink.style.strokeDasharray = length
+  ink.style.strokeDashoffset = length
+  ink.parentNode.classList.remove('off')
+  await over(mine, ms, t => {
+    const p = ink.getPointAtLength(length * t)
+    ink.style.strokeDashoffset = length * (1 - t)
+    at = [p.x - scrollX, p.y - scrollY]
+  })
+}
+
+// Once around and a bit, never quite the same twice.
 function circle(el) {
-  const follow = () => {
-    if (ring.hidden) return
-    const r = el.getBoundingClientRect()
-    ring.style.width = `${r.width + 20}px`
-    ring.style.height = `${r.height + 20}px`
-    ring.style.borderRadius = `calc(${getComputedStyle(el).borderRadius} + 10px)`
-    ring.style.transform = `translate(${r.left - 10}px, ${r.top - 10}px)`
-    requestAnimationFrame(follow)
-  }
-  ring.hidden = false
-  follow()
+  const r = el.getBoundingClientRect(), [x, y] = middle(el), a = r.width / 2 + 24, b = r.height / 2 + 20
+  return Array.from({ length: 30 }, (_, i) => {
+    const turn = .5 + i / 29 * 6.6, grow = 1 + i / 29 * .07 + (Math.random() - .5) * .02
+    const round = v => Math.sign(v) * Math.abs(v) ** .8
+    return [x + scrollX + round(Math.cos(turn)) * a * grow, y + scrollY + round(Math.sin(turn)) * b * grow]
+  })
+}
+
+// There, and back a little lower.
+function underline(el) {
+  const r = el.getBoundingClientRect(), y = r.bottom + scrollY - r.height * .04, x = r.left + scrollX
+  return [[0, .04], [.12, -.01], [.28, .03], [.5, -.03], [.72, .02], [.9, -.03], [1.02, -.03], [1.03, .02], [.86, .05], [.6, .04], [.36, .08], [.24, .07]].map(([u, v]) => [x + r.width * u, y + r.height * (v + (Math.random() - .5) * .02)])
 }
 
 const say = text => { words.textContent = text; $('[role="status"]').textContent = text }
@@ -117,20 +133,23 @@ const acts = {
   },
   async download(mine) {
     say('It’s further down')
-    await glide(mine, $('#download-button'), [.8, .7])
-    circle($('#download-button'))
+    const button = $('#download-button')
+    await glide(mine, button, [.98, 1.2])
+    await scribble(mine, circle(button), 620)
     say('Right here.')
   },
-  async stop(mine) {
-    say('I’ll show you')
-    await glide(mine, $('.key kbd'), [.6, .6])
-    circle($('.key kbd'))
-    say('Press Escape, or just grab the mouse.')
+  async underline(mine) {
+    say('That’s easy')
+    const best = $('h1 span')
+    await glide(mine, best, [0, 1])
+    await scribble(mine, underline(best), 560)
+    say('This is the best part.')
   },
 }
 
 function done() {
-  guide.hidden = ring.hidden = true
+  guide.hidden = true
+  ink.parentNode.classList.add('off')
   big.mood = 'calm'
   big.voice = 0
   heard.classList.remove('on')
@@ -156,9 +175,7 @@ async function ask(button) {
     await pause(mine, 750)
     heard.classList.remove('on')
     const from = middle(big.canvas)
-    tip = [Math.min(from[0], innerWidth - 60), Math.min(from[1], innerHeight - 60)]
-    place = [...tip]
-    speed = [0, 0]
+    at = [Math.min(from[0], innerWidth - 60), Math.min(from[1], innerHeight - 60)]
     big.mood = 'calm'
     small.mood = 'working'
     guide.hidden = false
@@ -178,7 +195,7 @@ for (const b of document.querySelectorAll('[data-ask]')) b.addEventListener('cli
 async function stop() {
   if (guide.hidden && big.mood === 'calm') return
   const mine = ++turn
-  ring.hidden = true
+  ink.parentNode.classList.add('off')
   say('Stopped.')
   small.mood = 'calm'
   await wait(guide.hidden ? 0 : 900)

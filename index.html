@@ -6,15 +6,15 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fastdive by Velofy: talk to your Mac and watch it work</title>
-<meta name="description" content="A small companion for the Mac. Say what you want, and it looks at your screen and does it, through the Claude Code you already have. Free and open source.">
+<meta name="description" content="A small companion for the Mac. Say what you want: it looks at your screen, does it, draws on it and talks back. It runs on the Claude Code you already have, or on your own Claude or Google key. Free and open source.">
 <link rel="canonical" href="https://fastdive.velofy.co/">
 <meta name="author" content="Velofy">
 <meta name="theme-color" content="#d9d9db" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#18181a" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="Fastdive: talk to your Mac and watch it work">
-<meta property="og:description" content="Say what you want, and it looks at your screen and does it, through the Claude Code you already have. Free and open source, for Mac.">
+<meta property="og:description" content="Say what you want: it looks at your screen, does it, draws on it and talks back. Free and open source, for Mac.">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Fastdive by Velofy"><meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://fastdive.velofy.co/">
-<meta property="og:image" content="https://fastdive.velofy.co/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A white ball with two dark eyes, looking up. Talk to your Mac and watch it work.">
+<meta property="og:image" content="https://fastdive.velofy.co/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="An orange pointer with two eyes and a small smile. Talk to your Mac and watch it work.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon-64.png" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/parkinsans.woff2" as="font" type="font/woff2" crossorigin>
@@ -23,7 +23,7 @@
 </head>
 <body>
 <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false"><defs>
-<symbol id="face" viewBox="0 0 40 40"><path fill="currentColor" fill-rule="evenodd" d="M20 2a18 18 0 1 0 0 36 18 18 0 0 0 0-36Zm-3.700 9.600a2.500 2.500 0 0 1 3 1.900l.9 4.100a2.500 2.500 0 0 1-4.900 1.100l-.9-4.100a2.500 2.500 0 0 1 1.900-3Zm9.500-2.300a2.200 2.200 0 0 1 2.700 1.600l1.100 4a2.200 2.200 0 0 1-4.300 1.100l-1-4a2.200 2.200 0 0 1 1.500-2.700Z"/></symbol>
+<symbol id="face" viewBox="0 0 40 40"><path class="hue" d="M4.87 5.87A4.07 4.07 0 0 1 11.56 2.56L34.26 21.76A3.52 3.52 0 0 1 31.99 27.95L23.73 27.95A7.03 7.03 0 0 0 18.2 30.64L13.23 36.98A3.88 3.88 0 0 1 6.3 34.77Z"/><path fill="none" stroke="#fff" stroke-linecap="round" stroke-width="2.97" d="M13.52 15.75l.81 3.8"/><path fill="none" stroke="#fff" stroke-linecap="round" stroke-width="2.43" d="M20.94 14.16l.81 3.8"/><path fill="none" stroke="#fff" stroke-linecap="round" stroke-width="1.1" d="M16.99 23.14Q19.05 23.8 20.79 22.33"/></symbol>
 <symbol id="light" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z"/></symbol>
 <symbol id="mac" viewBox="0 0 24 24"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.960-1.040-2.040.027-3.910 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.090 1.013 1.454 2.208 3.090 3.792 3.039 1.520-.065 2.090-.987 3.935-.987 1.831 0 2.350.987 3.960.948 1.637-.026 2.676-1.480 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.220-4.857-.026-3.040 2.480-4.494 2.597-4.559-1.429-2.090-3.623-2.324-4.390-2.376-2-.156-3.675 1.090-4.610 1.090zM15.530 3.830c.843-1.012 1.400-2.427 1.245-3.830-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
 <symbol id="velofy" viewBox="0 0 100 100"><path fill="currentColor" d="M43.62 84.6Q41.6 84.6 41.6 82.58L41.6 72.9Q41.6 70.89 40.18 69.46L38.93 68.22Q37.51 66.79 35.49 66.79L25.82 66.79Q23.8 66.79 23.8 64.78L23.8 46.71Q23.8 44.69 22.38 43.27L21.13 42.02Q19.71 40.6 17.69 40.6L8.02 40.6Q6 40.6 6 38.58L6 17.42Q6 15.4 8.02 15.4L20.78 15.4Q22.79 15.4 22.79 17.42L22.79 35.49Q22.79 37.51 24.22 38.93L25.46 40.18Q26.89 41.6 28.9 41.6L38.58 41.6Q40.6 41.6 40.6 43.62L40.6 61.69Q40.6 63.71 42.02 65.13L43.27 66.38Q44.69 67.8 46.71 67.8L53.29 67.8Q55.31 67.8 56.73 66.38L57.98 65.13Q59.4 63.71 59.4 61.69L59.4 43.62Q59.4 41.6 61.42 41.6L71.1 41.6Q73.11 41.6 74.54 40.18L75.78 38.93Q77.21 37.51 77.21 35.49L77.21 17.42Q77.21 15.4 79.22 15.4L91.98 15.4Q94 15.4 94 17.42L94 38.58Q94 40.6 91.98 40.6L82.31 40.6Q80.29 40.6 78.87 42.02L77.62 43.27Q76.2 44.69 76.2 46.71L76.2 64.78Q76.2 66.79 74.18 66.79L64.51 66.79Q62.49 66.79 61.07 68.22L59.82 69.46Q58.4 70.89 58.4 72.9L58.4 82.58Q58.4 84.6 56.38 84.6L43.62 84.6Z"/></symbol>
@@ -31,21 +31,21 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="first">
-  <canvas class="ball" aria-hidden="true"></canvas>
+  <canvas class="pointer" aria-hidden="true"></canvas>
   <header class="top wrap">
     <a class="brand" href="./" aria-label="Fastdive, home"><svg width="34" height="34" aria-hidden="true" focusable="false"><use href="#face"/></svg>Fastdive</a>
-    <nav aria-label="Page"><a href="#rules">The rules</a><a href="https://github.com/velofy/fastdive">Source</a><button type="button" class="switch needs-js" aria-label="Switch the light"><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#light"/></svg></button></nav>
+    <nav aria-label="Page"><a href="#rules">The rules</a><a href="#skydive">Beside Skydive</a><a href="https://github.com/velofy/fastdive">Source</a><button type="button" class="switch needs-js" aria-label="Switch the light"><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#light"/></svg></button></nav>
   </header>
   <main id="main" class="hero wrap">
-    <h1>Talk to your Mac and watch it&nbsp;work</h1>
-    <p class="lead">It hears you, looks at your screen and does it, with your own Claude&nbsp;Code.</p>
+    <h1>Talk to your Mac and <span>watch it&nbsp;work</span></h1>
+    <p class="lead">It’s always listening, sees your screen, talks back and does the&nbsp;work.</p>
     <p><a class="btn" href="https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg"><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#mac"/></svg>Download for Mac</a></p>
     <p class="small">Free, for macOS 26 or later on Apple silicon.</p>
     <div class="asks needs-js" role="group" aria-label="Try it on this page">
       <p class="small">Try it on this page:</p>
       <button type="button" data-ask="lights">“Turn off the lights”</button>
       <button type="button" data-ask="download">“Where do I get it?”</button>
-      <button type="button" data-ask="stop">“How do I stop you?”</button>
+      <button type="button" data-ask="underline">“Underline the best part”</button>
     </div>
   </main>
   <p class="heard" aria-hidden="true"></p>
@@ -74,8 +74,9 @@
 
 <section class="show wrap" aria-labelledby="h-show">
   <div>
-    <h2 id="h-show">Say “show me how”, and it points instead</h2>
-    <p class="lead">It rings the next thing to press. You do it, and you know it next time.</p>
+    <h2 id="h-show">It draws on your screen, by&nbsp;hand</h2>
+    <p class="lead">Ask how something works, and it circles, sketches and writes it down, right on top of your apps.</p>
+    <p>Say “show me how”, and it points at the next thing to press and leaves the pressing to you. Say “clear it”, and the ink is gone.</p>
   </div>
   <img src="assets/show.webp" width="1040" height="780" loading="lazy" alt="The mascot beside a pop-up menu with a ring around it. Its words say what to click.">
 </section>
@@ -99,15 +100,33 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
 </div></section>
 
 <section class="where wrap" aria-labelledby="h-where">
-  <h2 id="h-where">No new account, and nothing goes to&nbsp;us</h2>
+  <h2 id="h-where">Your voice stays on your&nbsp;Mac</h2>
   <dl>
-    <div><dt>Your voice</dt><dd>It becomes text on your Mac. The sound goes nowhere.</dd></div>
-    <div><dt>Your screen</dt><dd>A picture and a list of its controls go to Claude, through your own Claude Code, while it works for you.</dd></div>
-    <div><dt>Your plan</dt><dd>It runs on Sonnet 5.6 and counts toward your Claude plan.</dd></div>
-    <div><dt>Afterwards</dt><dd>Fastdive saves no pictures and no history.</dd></div>
+    <div><dt>Your voice</dt><dd>It becomes text on your Mac, all day long. The sound goes nowhere, and words that aren’t for Fastdive are dropped.</dd></div>
+    <div><dt>Your screen</dt><dd>A picture and a list of its controls go to the model you chose, when you ask and after its steps.</dd></div>
+    <div><dt>Your choice</dt><dd>It thinks with your own Claude Code. A Claude or Google key of yours works too, and stays in your Keychain.</dd></div>
+    <div><dt>Afterwards</dt><dd>Fastdive saves no pictures and no history. Nothing goes to us.</dd></div>
   </dl>
-  <p class="small">An open source answer to OpenAI’s Skydive.</p>
 </section>
+
+<section class="beside" id="skydive" aria-labelledby="h-beside"><div class="wrap">
+  <h2 id="h-beside">Beside OpenAI’s&nbsp;Skydive</h2>
+  <div class="table" tabindex="0" role="region" aria-labelledby="h-beside"><table>
+    <thead><tr><td></td><th scope="col">Fastdive</th><th scope="col">Skydive</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">You need</th><td>The Claude plan you have, or a key</td><td>ChatGPT Pro or Business Premium</td></tr>
+      <tr><th scope="row">Time each week</th><td>As much as your plan or key gives</td><td>5 to 25 hours at default speed</td></tr>
+      <tr><th scope="row">While you’re silent</th><td>Costs nothing</td><td>Counts toward your hours</td></tr>
+      <tr><th scope="row">Your voice</th><td>Turned into text on your Mac</td><td>Goes to OpenAI as sound, not stored</td></tr>
+      <tr><th scope="row">Your screen</th><td>A picture when you ask and after each step</td><td>Live video of the whole desktop</td></tr>
+      <tr><th scope="row">It answers</th><td>Aloud, in writing and in drawings</td><td>In writing and in drawings</td></tr>
+      <tr><th scope="row">Before it sends</th><td>Waits for your click</td><td>Pauses a few seconds for your review</td></tr>
+      <tr><th scope="row">Runs on</th><td>Mac</td><td>Mac and Windows</td></tr>
+      <tr><th scope="row">Source</th><td>Open, Apache 2.0</td><td>Closed</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small">Live video lets Skydive react to things that move. Fastdive looks before and after its steps. From <a href="https://openai.com/index/meet-skydive/">OpenAI’s announcement</a> and <a href="https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows">help page</a>, 23 December 2026.</p>
+</div></section>
 
 <section class="get" id="download" aria-labelledby="h-get"><div class="wrap">
   <h2 id="h-get">Ready when you&nbsp;are</h2>
@@ -117,8 +136,8 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   </div>
   <ol>
     <li><h3>Open it</h3><p>Drag it to Applications. Apple hasn’t notarised it, so the first time, choose Open Anyway in System Settings, under Privacy &amp; Security.</p></li>
-    <li><h3>Let it in</h3><p>It finds your Claude Code. Allow the microphone, Accessibility and Screen Recording.</p></li>
-    <li><h3>Say it</h3><p>Press <kbd>Control</kbd> <kbd>Option</kbd> <kbd>D</kbd> and talk.</p></li>
+    <li><h3>Let it in</h3><p>It finds your Claude Code, or takes your key. Allow the microphone, Accessibility and Screen Recording.</p></li>
+    <li><h3>Say it</h3><p>“Fastdive, open my notes.” It’s always listening, until you turn that off in the menu.</p></li>
   </ol>
 </div></section>
 
@@ -128,11 +147,8 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   <p class="small">© 2026 Velofy. Apache License 2.0. It learned from <a href="https://github.com/web-casa/divemakeup">Dive Makeup</a>. Not affiliated with Anthropic, OpenAI or Apple.</p>
 </div></footer>
 
-<div class="guide" aria-hidden="true" hidden>
-  <svg class="arrow" width="24" height="26" viewBox="0 0 24 26" focusable="false"><path d="M3 2v18.500l5-4.600 3.200 7.300 3.300-1.400-3.200-7.200h6.900Z" stroke-width="1.600" stroke-linejoin="round"/></svg>
-  <canvas></canvas><p></p>
-</div>
-<div class="ring" aria-hidden="true" hidden></div>
+<svg class="ink off" aria-hidden="true" focusable="false" width="1" height="1"><path/></svg>
+<div class="guide" aria-hidden="true" hidden><canvas></canvas><p></p></div>
 <p class="visually-hidden" role="status"></p>
 </body>
 </html>

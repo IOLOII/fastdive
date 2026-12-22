@@ -1,7 +1,7 @@
-/* Hallmark · shape: One Ball, Two Rooms · genre: playful · theme: custom · job: try · idea: "the page has eyes, and the mascot works the page for you" · vibe: "calm, exact, alive, black and white"
- * paper: oklch(90.5% 0.002 286) · accent: ink · display: Parkinsans · body: Parkinsans · hero: a giant ball that watches you, cropped by the fold · nav: edge-aligned · footer: one line · imagery: the product, recorded · signature: ask the ball, and it operates the page
- * axes: mid/geometric-sans/neutral · posture: restrained, no hue at all, because the mascot has none · contrast: pass · fold: pass · v2.0.0 */
-/* waive 23: the accent is ink, because the mascot has no hue; the two dark rooms are the declared posture
+/* Hallmark · shape: One Pointer, Two Rooms · genre: playful · theme: custom · job: try · idea: "the page has eyes, and the mascot works the page for you" · vibe: "calm, exact, alive, one colour that has a mood"
+ * paper: oklch(90.5% 0.002 286) · accent: ink · display: Parkinsans · body: Parkinsans · hero: a giant pointer with a face that watches you · nav: edge-aligned · footer: one line · imagery: the product, recorded · signature: ask the mascot, and it operates and scribbles on the page
+ * axes: mid/geometric-sans/neutral · posture: restrained, the mascot and its ink are the only hue · contrast: pass · fold: pass · v2.0.0 */
+/* waive 23: the accent is ink, because the only hue belongs to the mascot; the two dark rooms are the declared posture
  * waive 39b: one action on the whole page, so its button stands 60 and 76px */
 /* Hallmark · pre-emit critique: P5 H4 E4 S5 R4 V5 · weakest: E, the video carries section two alone */
 *, *::before, *::after { box-sizing: border-box; }
@@ -34,9 +34,9 @@ html:not(.js) .needs-js { display: none !important; }
 .btn:active { transform: translateY(0) scale(0.985); }
 .btn.big { min-height: 76px; padding: 0 var(--space-xl); font-size: 1.4375rem; }
 
-/* The first screen: the ball rises over the edge and watches */
+/* The first screen: the mascot points at the words and watches */
 .first { position: relative; min-height: min(100svh, 1040px); overflow: clip; display: grid; grid-template-rows: auto 1fr; }
-.ball { position: absolute; width: min(114svh, 74vw, 1180px); aspect-ratio: 1; right: max(-15vw, -230px); top: 15svh; }
+.pointer { position: absolute; width: min(108svh, 66vw, 1120px); aspect-ratio: 1; right: max(-12vw, -190px); top: 9svh; }
 .top { position: relative; z-index: var(--z-raised); display: flex; align-items: center; justify-content: space-between; padding-block: var(--space-lg); }
 .brand { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: 1.375rem; font-weight: 700; letter-spacing: -0.02em; text-decoration: none; }
 .top nav { display: flex; align-items: center; gap: var(--space-lg); }
@@ -96,7 +96,17 @@ html:not(.js) .needs-js { display: none !important; }
 .where dt { font-size: var(--text-title); font-weight: 700; letter-spacing: -0.015em; margin-bottom: var(--space-xs); }
 .where dd { max-width: 44ch; }
 
-.get { background: var(--color-paper-2); }
+.beside { background: var(--color-paper-2); }
+.beside .wrap { display: grid; gap: var(--space-2xl); padding-block: var(--section-gap); }
+.beside .table { overflow-x: auto; }
+.beside table { width: 100%; min-width: 620px; border-collapse: collapse; text-align: left; }
+.beside th, .beside td { padding: var(--space-md) var(--space-lg) var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); vertical-align: top; }
+.beside thead th { font-size: var(--text-title); font-weight: 700; letter-spacing: -0.015em; }
+.beside tbody th { width: 24%; font-weight: 550; color: var(--color-muted); }
+.beside tbody td { width: 38%; }
+.beside tbody td:nth-child(2) { font-weight: 550; }
+
+.get { background: var(--color-paper); }
 .get .wrap { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--space-2xl) var(--gap-columns); align-items: end; padding-block: var(--section-gap); }
 .get h2 { font-size: var(--text-display); line-height: 0.98; max-width: 9ch; }
 .go { display: grid; justify-items: start; gap: var(--space-md); }
@@ -115,21 +125,22 @@ html:not(.js) .needs-js { display: none !important; }
 /* The small mascot that works the page */
 .guide { position: fixed; inset: 0 auto auto 0; z-index: var(--z-guide); pointer-events: none; }
 .guide > * { position: absolute; left: 0; top: 0; will-change: transform; }
-.guide .arrow { max-width: none; }
-.guide canvas { width: 54px; height: 54px; max-width: none; filter: var(--shadow-ball); }
+.guide canvas { width: 58px; height: 58px; max-width: none; filter: var(--shadow-mascot); }
 .guide p { width: max-content; max-width: 250px; padding: var(--space-xs) var(--space-md); font-size: var(--text-sm); line-height: 1.35; }
 .guide p:empty { display: none; }
-.arrow path { fill: var(--color-night); stroke: var(--color-night-ink); }
-.ring { position: fixed; inset: 0 auto auto 0; z-index: calc(var(--z-guide) - 1); border-radius: 999px; box-shadow: 0 0 0 3px var(--color-night-ink), 0 0 0 6px var(--color-night); pointer-events: none; }
+.ink { position: absolute; inset: 0 auto auto 0; z-index: calc(var(--z-guide) - 1); overflow: visible; max-width: none; pointer-events: none; transition: opacity var(--dur-short) var(--ease-out); }
+.ink.off { opacity: 0; }
+.ink path { fill: none; stroke: var(--color-mascot); stroke-width: 6px; stroke-linecap: round; stroke-linejoin: round; }
+.hue { fill: var(--color-mascot); }
 
-@media (max-width: 78rem) { .ball { width: 72vw; right: -20vw; top: 20svh; } .asks { max-width: 400px; } }
+@media (max-width: 78rem) { .pointer { width: 66vw; right: -18vw; top: 16svh; } .asks { max-width: 400px; } }
 @media (max-width: 60rem) {
   :root { --gutter: 28px; --section-gap: 104px; --gap-columns: 28px; }
   .take, .rules .wrap, .show, .stop .wrap, .get .wrap { grid-template-columns: minmax(0, 1fr); }
   .where dl { gap: var(--space-xl); }
-  .ball { width: 108vw; right: -20vw; top: auto; bottom: -38vw; }
+  .pointer { width: 108vw; right: -20vw; top: auto; bottom: -38vw; }
   .hero { align-self: start; padding-top: var(--space-xl); }
-  .first { min-height: max(calc(100svh + 90px), 900px); }
+  .first { min-height: max(calc(100svh + 130px), 940px); }
   .heard { right: 8vw; bottom: 5svh; }
   .key kbd { width: 200px; border-radius: 34px; }
   .show h2 { max-width: 17ch; }
@@ -137,7 +148,7 @@ html:not(.js) .needs-js { display: none !important; }
 @media (max-width: 40rem) {
   :root { --gutter: 20px; --section-gap: 80px; }
   .top nav { gap: var(--space-md); }
-  .top nav a[href="#rules"] { display: none; }
+  .top nav a[href^="#"] { display: none; }
   .lists, .where dl, .get ol { grid-template-columns: minmax(0, 1fr); }
   .btn.big { padding: 0 var(--space-lg); font-size: 1.25rem; }
   .proof pre { font-size: 0.8125rem; }
