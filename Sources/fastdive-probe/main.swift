@@ -34,6 +34,7 @@ final class Probe {
         session.onLine = { [unowned self] in engine.line($0) }
         session.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
         watch.onStop = { [unowned self] in engine.event("stop") }
+        watch.onEscape = watch.onStop
         watch.mode = show ? .lesson : .takeover
         engine.event("apps", ["names": hands.apps.names])
         engine.event("start")

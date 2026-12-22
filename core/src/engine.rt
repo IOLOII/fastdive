@@ -685,7 +685,13 @@ impl Engine {
                         call.drew = true;
                         made.push(Some((points, drawing.with("points", Value::Bool(points)))));
                     }
-                    Err(why) => call.failed = Some(format!("item {}: {}", call.next, why)),
+                    Err(why) => {
+                        let why = format!("item {} ({})", call.next, why);
+                        call.failed = Some(match &call.failed {
+                            Some(more) => format!("{}, {}", more, why),
+                            None => why,
+                        });
+                    }
                 }
             }
         }
@@ -725,7 +731,7 @@ impl Engine {
         let call = self.calls.remove(0);
         if let Some(to) = &call.reply {
             let words = match &failed {
-                Some(why) => format!("Not all of it could be drawn. {}.", why),
+                Some(why) => format!("Drawn, but not {}.", why),
                 None => String::from("Drawn."),
             };
             self.out.push(Out::Line(wire::result(to, &words, &[], failed.is_some())));

@@ -44,6 +44,8 @@ final class Stage: NSObject {
     private var last: CFTimeInterval = 0
     /// The screen where the person last talked to it.
     private lazy var home = screen
+    /// It has reached its line and holds on to it.
+    private var holds = false
     /// Seconds that it has sat still in its corner.
     private var still = 0.0
     private static let quick = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -131,7 +133,7 @@ final class Stage: NSObject {
 
     /// Where it is while it draws: its tip is the pen.
     private var pen: CGPoint? {
-        dive.phase == .listening ? nil : dive.ink.tip(at: Date.timeIntervalSinceReferenceDate).map(touching)
+        dive.drawing ? dive.ink.tip(at: Date.timeIntervalSinceReferenceDate).map(touching) : nil
     }
 
     /// Where the mascot wants to be. It listens and thinks at the centre, works beside the
@@ -155,11 +157,13 @@ final class Stage: NSObject {
         let alpha = dive.question != nil ? 0 : near ? 0.12 : 1
         if companion.alphaValue != alpha { companion.alphaValue = alpha }
         let frame = (NSScreen.screens.first { $0.frame.contains(place) } ?? screen).frame
+        let pen = pen
+        holds = pen.map { holds || hypot($0.x - place.x, $0.y - place.y) < 6 } ?? false
         if let pen {
-            // It keeps up with the line, and has the line's speed when it lets go.
-            let part = 1 - exp(-dt * 48)
-            speed = CGPoint(x: (pen.x - place.x) * part / dt, y: (pen.y - place.y) * part / dt)
-            place = CGPoint(x: place.x + speed.x * dt, y: place.y + speed.y * dt)
+            // It hurries to the start of its line, and then its tip is where the line ends.
+            let part = holds ? 1 : 1 - exp(-dt * 48)
+            place = CGPoint(x: place.x + (pen.x - place.x) * part, y: place.y + (pen.y - place.y) * part)
+            speed = .zero
         } else if let goal {
             let to = CGPoint(x: min(max(goal.x, frame.minX + 26), frame.maxX - 26), y: min(max(goal.y, frame.minY + 26), frame.maxY - 50))
             speed.x += ((to.x - place.x) * 420 - speed.x * 36) * dt
@@ -176,7 +180,7 @@ final class Stage: NSObject {
             view?.rootView = content
         }
         if companion.frame.origin != origin { companion.setFrameOrigin(origin) }
-        if dive.phase == .idle, abs(speed.x) + abs(speed.y) < 1 {
+        if dive.phase == .idle, pen == nil, abs(speed.x) + abs(speed.y) < 1 {
             still += dt
             if still > 0.5 { link.preferredFrameRateRange = Self.calm }
         }

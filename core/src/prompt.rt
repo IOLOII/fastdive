@@ -55,7 +55,7 @@ const TOOLS: &str = r#"[
 "text":{"type":"string","description":"what to do or see here, eight words at most"}}}},
 "wait":{"type":"boolean","description":"true: come back with the new screen after the person has done it"}}}},
 {"name":"scribble","description":"Draws by hand on top of the screen, in order. Touches nothing below.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["items"],"additionalProperties":false,"properties":{"items":{"type":"array","items":{"type":"object","required":["kind"],"additionalProperties":false,"properties":{
-"kind":{"enum":["write","circle","underline","arrow","box","cross","path","lines","clear"],"description":"write: words in handwriting, x and y are their top left. circle, box, cross, underline: around, over or under a control, or from x,y to to_x,to_y. arrow: from there to to_id or to_x,to_y. path: one smooth curve through points. lines: straight from point to point. clear: wipes everything first"},
+"kind":{"enum":["write","circle","underline","arrow","box","card","cross","path","lines","clear"],"description":"write: words in handwriting, x and y are their top left. circle, box, cross, underline: around, over or under a control, or from x,y to to_x,to_y. card: a box with its text inside, for diagrams. arrow: from there to to_id or to_x,to_y. path: one smooth curve through points. lines: straight from point to point. clear: wipes everything first"},
 "id":{"type":"integer","description":"number of the control in the latest list"},
 "x":{"type":"number"},
 "y":{"type":"number"},

@@ -70,6 +70,8 @@ pub fn draw(v: &Value, screen: &Screen) -> Result<Object, String> {
     let mut side = "below";
     let mut area: Area;
     let need = |a: Option<Area>| a.ok_or_else(|| String::from("it needs an id, or x and y"));
+    // Two places are the corners of a shape. Around a control it keeps a distance.
+    let corners = to.is_some() && v.get("id").is_null() && v.get("to_id").is_null();
     let kind = match v.get("kind").str() {
         "" => "circle",
         k => k,
@@ -88,14 +90,17 @@ pub fn draw(v: &Value, screen: &Screen) -> Result<Object, String> {
             }
         }
         "circle" => {
-            area = whole(need(from)?, to).around(30.0, 0.0);
-            let line = ring(area);
+            area = whole(need(from)?, to);
+            let line = ring(area.around(if corners { 12.0 } else { 30.0 }, 0.0), corners);
             area = bounds(&line);
             lines.push(line);
         }
-        "box" => {
-            area = whole(need(from)?, to).around(24.0, 7.0);
+        "box" | "card" => {
+            area = whole(need(from)?, to).around(24.0, if corners { 0.0 } else { 7.0 });
             lines.push(frame(area));
+            if kind == "card" {
+                side = "in";
+            }
         }
         "cross" => {
             area = whole(need(from)?, to).around(24.0, 2.0);
@@ -238,13 +243,14 @@ fn bounds(line: &[Point]) -> Area {
 // The shapes
 
 /// A ring as a right hand draws it: from the upper right over the left side, and a bit past
-/// the start. Around something wide it has flatter sides, so that it stays close.
-fn ring(a: Area) -> Vec<Point> {
+/// the start. Around something wide it has flatter sides, so that it stays close. It
+/// goes around the corners of `a`, or fits `inside` it.
+fn ring(a: Area, inside: bool) -> Vec<Point> {
     let (x, y) = a.middle();
     let long = a.w.max(a.h) / a.w.min(a.h).max(1.0);
     let bend = 2.0 + (0.35 * (long - 1.0)).min(1.4);
-    let reach = 0.92 * 2.0_f64.powf(1.0 / bend);
-    let (rx, ry) = (a.w / 2.0 * reach + 8.0, a.h / 2.0 * reach + 8.0);
+    let (reach, room) = if inside { (1.0, 0.0) } else { (0.92 * 2.0_f64.powf(1.0 / bend), 8.0) };
+    let (rx, ry) = (a.w / 2.0 * reach + room, a.h / 2.0 * reach + room);
     let tail = (0.14 * rx.min(ry)).max(3.5).min(10.0);
     let mut way = Vec::new();
     const PARTS: usize = 30;
@@ -361,8 +367,8 @@ fn heading(way: &[Point], at: usize, to: usize, least: f64) -> Point {
     (x * much, y * much)
 }
 
-/// Moves each point a little, slowly from one side to the other. The same line always wavers
-/// in the same way.
+/// Moves each point a little, slowly from one side to the other. The ends stay where they are,
+/// so that lines meet, and the same line always wavers in the same way.
 fn waver(line: &mut Vec<Point>) {
     let long = line.len() as f64 * STEP;
     let much = (long * 0.007).max(0.5).min(3.0);
@@ -370,7 +376,9 @@ fn waver(line: &mut Vec<Point>) {
         Some((x, y)) => (x.abs() as u64).wrapping_mul(31).wrapping_add(y.abs() as u64),
         None => 0,
     };
+    let last = line.len().saturating_sub(1);
     for (i, p) in line.iter_mut().enumerate() {
+        let much = much * (i.min(last - i) as f64 / 5.0).min(1.0);
         let at = i as f64 * STEP / (long / 8.0).max(64.0);
         p.0 += much * noise(at, seed);
         p.1 += much * noise(at, seed.wrapping_add(977));

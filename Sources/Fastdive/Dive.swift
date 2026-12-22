@@ -22,6 +22,8 @@ final class Dive {
     let ink = Ink()
     /// It drew something for this request, so it stays beside that.
     private(set) var drawn = false
+    /// It holds the pen.
+    var drawing: Bool { ink.moving && phase != .listening }
     /// Whether steps have run, so that the mascot belongs beside the pointer.
     private(set) var acting = false
     /// Listens all the time for its name.
@@ -307,7 +309,7 @@ final class Dive {
     private func leave() {
         fading?.cancel()
         voice.drop()
-        watch.mode = calm
+        watch.mode = quiet
         mood = .calm
         words = ""
         drawn = false
@@ -344,7 +346,7 @@ final class Dive {
     }
 
     /// Escape wipes the drawings, so it counts for as long as there are any.
-    private var calm: Watch.Mode { ink.isEmpty ? .off : .escape }
+    private var quiet: Watch.Mode { ink.isEmpty ? .off : .escape }
 
     func setUp() {
         if phase == .listening { leave() }
@@ -448,7 +450,7 @@ final class Dive {
     /// Says the last words, and leaves after there was time to read them.
     private func end(_ text: String, _ mood: Face.Mood) {
         busy = false
-        watch.mode = calm
+        watch.mode = quiet
         question = nil
         self.mood = mood
         (words, hinting) = (text, false)
