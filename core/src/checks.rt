@@ -35,6 +35,7 @@ pub fn run() -> Vec<&'static str> {
     check(a_request_runs(), "a request runs");
     check(steps_start_early_and_run_once(), "steps start early and run once");
     check(closing_words_come_with_the_steps(), "closing words come with the steps");
+    check(a_guess_saves_time_and_shows_nothing(), "a guess saves time and shows nothing");
     check(clicks_stay_on_the_screen(), "clicks stay on the screen");
     check(sending_asks_first(), "sending asks first");
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
@@ -356,6 +357,34 @@ fn closing_words_come_with_the_steps() -> bool {
     s.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":99}],\"say\":\"Made a note.\"}");
     s.screen(NOTES, NODES);
     early && kept && corrected && told && calm && s.times("say") == 0
+}
+
+fn a_guess_saves_time_and_shows_nothing() -> bool {
+    let start = |more: &str| {
+        let mut p = Play::new("", "");
+        p.event("{\"type\":\"guess\",\"text\":\"write hello\"}");
+        p.screen(NOTES, NODES);
+        p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}]}");
+        let quiet = p.times("see") == 1 && p.times("mood") + p.times("begin") + p.times("where") == 0;
+        p.event(more);
+        (p, quiet)
+    };
+    let sent = |p: &Play, what: &str| p.lines.iter().filter(|l| json::write(l).contains(what)).count();
+    // The same words: the step is ready at once, and nothing was asked twice.
+    let (mut p, quiet) = start("{\"type\":\"ask\",\"text\":\"Write hello.\"}");
+    let ready = p.last("where") && p.times("begin") == 1 && sent(&p, "Request: ") == 1 && sent(&p, "interrupt") == 0;
+    p.here(NOTES, "");
+    p.ok();
+    // The person went on: the old request is taken back, and its step never runs.
+    let (mut q, _) = start("{\"type\":\"ask\",\"text\":\"Write hello to Mira.\"}");
+    let taken = q.times("where") == 0 && sent(&q, "interrupt") == 1 && q.result().1;
+    q.ends("");
+    q.screen(NOTES, NODES);
+    let new = sent(&q, "Request: Write hello to Mira.") == 1 && q.times("done") == 0;
+    // The person left.
+    let (r, _) = start("{\"type\":\"stop\"}");
+    let gone = r.times("where") + r.times("stopped") + r.times("halt") == 0 && sent(&r, "interrupt") == 1;
+    quiet && ready && p.times("step") == 1 && taken && new && gone && words::same("Hey, Notes kholo!", "hey notes  kholo") && !words::same("a b", "ab")
 }
 
 fn clicks_stay_on_the_screen() -> bool {

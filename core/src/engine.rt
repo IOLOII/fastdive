@@ -95,6 +95,10 @@ pub struct Engine {
     asked: String,
     /// The request waits for a session or a screen.
     waiting: bool,
+    /// The request is only a guess: the person has paused, and may go on. Claude thinks about
+    /// it already, and its lines are kept until the words are certain.
+    held: bool,
+    kept: Vec<String>,
     show: bool,
     careful: bool,
     screen: Option<Screen>,
@@ -132,6 +136,8 @@ impl Engine {
             owed: 0,
             asked: String::new(),
             waiting: false,
+            held: false,
+            kept: Vec::new(),
             show: false,
             careful: false,
             screen: None,
@@ -188,6 +194,7 @@ impl Engine {
             }
             "apps" => self.apps = v.get("names").list().iter().map(|n| String::from(n.str())).collect(),
             "ask" => self.ask(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true()),
+            "guess" => self.guess(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true()),
             "stop" => self.stop(),
             "screen" if current => self.saw(Screen::read(&v), picture),
             "here" if current => self.placed(&v),
@@ -215,6 +222,14 @@ impl Engine {
         self.up = false;
         self.owed = 0;
         self.deaths += 1;
+        if self.held {
+            // Nobody has seen anything of it. The certain words will ask again.
+            self.held = false;
+            self.kept.clear();
+            self.active = false;
+            self.waiting = false;
+            self.doing = Doing::Nothing;
+        }
         if self.active {
             self.active = false;
             self.finish(false, "Claude Code closed. Please ask again.");
@@ -246,17 +261,47 @@ impl Engine {
         true
     }
 
-    fn ask(&mut self, text: &str, show: bool, careful: bool) {
+    /// Starts on words that may be all of the request. Nothing of it shows, and no step runs,
+    /// before `ask` brings the same words.
+    fn guess(&mut self, text: &str, show: bool, careful: bool) {
         let text = text.trim();
-        if text.is_empty() {
+        if self.held {
+            if words::same(text, &self.asked) {
+                return;
+            }
+            self.drop_guess();
+        }
+        let free = self.up && !self.active && !self.waiting && matches!(self.doing, Doing::Nothing);
+        if !free || text.is_empty() || quick::is_stop(text) || quick::read(text, &self.apps).is_some() {
             return;
         }
-        if quick::is_stop(text) {
-            self.halt();
-            self.tell("stopped", json::object());
-            return;
+        self.begin(text, show, careful);
+        self.held = true;
+        self.waiting = true;
+        self.see(See::Ask, 0, 0);
+    }
+
+    /// The person went on, or left.
+    fn drop_guess(&mut self) {
+        self.held = false;
+        self.stopped = true;
+        self.serial += 1;
+        self.doing = Doing::Nothing;
+        self.waiting = false;
+        if self.active {
+            self.active = false;
+            self.owed += 1;
+            self.out.push(Out::Line(wire::interrupt(self.turn)));
+            self.notes.push(String::from("(The last request was cut off in the middle of a sentence. Do only what the next one says.)"));
         }
-        self.halt();
+        // What Claude said to it is out of date by now.
+        let kept = std::mem::take(&mut self.kept);
+        for line in kept.iter() {
+            self.line(line);
+        }
+    }
+
+    fn begin(&mut self, text: &str, show: bool, careful: bool) {
         self.turn += 1;
         self.stopped = false;
         self.asked = String::from(text);
@@ -265,6 +310,33 @@ impl Engine {
         self.said.clear();
         self.typed.clear();
         self.ran = 0;
+    }
+
+    fn ask(&mut self, text: &str, show: bool, careful: bool) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        if self.held {
+            if words::same(text, &self.asked) {
+                self.held = false;
+                self.tell("begin", json::object().with("show", Value::Bool(self.show)));
+                self.mood("thinking");
+                let kept = std::mem::take(&mut self.kept);
+                for line in kept.iter() {
+                    self.line(line);
+                }
+                return;
+            }
+            self.drop_guess();
+        }
+        if quick::is_stop(text) {
+            self.halt();
+            self.tell("stopped", json::object());
+            return;
+        }
+        self.halt();
+        self.begin(text, show, careful);
         self.tell("begin", json::object().with("show", Value::Bool(self.show)));
         if !self.show && !careful {
             if let Some(step) = quick::read(text, &self.apps) {
@@ -749,6 +821,10 @@ impl Engine {
     }
 
     fn stop(&mut self) {
+        if self.held {
+            self.drop_guess();
+            return;
+        }
         let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
         let said = self.promise.clone();
         self.halt();
@@ -773,6 +849,10 @@ impl Engine {
     // From Claude Code
 
     pub fn line(&mut self, line: &str) {
+        if self.held {
+            self.kept.push(String::from(line));
+            return;
+        }
         let said = wire::read(line);
         let stale = self.owed > 0 || !self.active;
         match said {
