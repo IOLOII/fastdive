@@ -50,6 +50,11 @@ pub fn run() -> Vec<&'static str> {
     check(nothing_runs_after_stop(), "nothing runs after stop");
     check(a_stopped_answer_is_ignored(), "a stopped answer is ignored");
     check(show_never_acts(), "show never acts");
+    check(drawings_start_early_and_come_once(), "drawings start early and come once");
+    check(lines_go_around_the_control(), "lines go around the control");
+    check(a_drawing_can_be_the_answer(), "a drawing can be the answer");
+    check(drawings_stay_until_they_are_wiped(), "drawings stay until they are wiped");
+    check(a_drawing_without_a_place_is_told(), "a drawing without a place is told");
     check(careful_asks_once_for_a_call(), "careful asks once for a call");
     check(a_dead_session_comes_back(), "a dead session comes back");
     failed
@@ -294,8 +299,8 @@ fn a_request_runs() -> bool {
         && done.get("text").str() == "Wrote hello." && done.get("ok").is_true() && done.get("ran").uint() == Some(2)
 }
 
-fn begin(id: &str) -> String {
-    format!("{{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"tool_use\",\"id\":\"{}\",\"name\":\"mcp__mac__act\",\"input\":{{}}}}}}}}", id)
+fn begin(id: &str, name: &str) -> String {
+    format!("{{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"tool_use\",\"id\":\"{}\",\"name\":\"mcp__mac__{}\",\"input\":{{}}}}}}}}", id, name)
 }
 
 fn grow(more: &str) -> String {
@@ -306,7 +311,7 @@ fn grow(more: &str) -> String {
 fn steps_start_early_and_run_once() -> bool {
     let mut p = Play::new("write hello", "");
     p.screen(NOTES, NODES);
-    p.line(&begin("t1"));
+    p.line(&begin("t1", "act"));
     p.line(&grow("{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"ty"));
     p.here(NOTES, "");
     let early = p.last("step");
@@ -560,9 +565,117 @@ fn show_never_acts() -> bool {
     p.screen(NOTES, NODES);
     let (_, failed) = p.result();
     p.call("show", "{\"marks\":[{\"id\":1,\"text\":\"Click here\"}],\"wait\":true}");
-    let drawn = p.newest("draw").get("marks").list().len() == 1;
+    let mark = p.newest("draw");
+    let drawn = p.times("draw") == 1 && mark.get("lines").list().len() == 1 && mark.get("text").str() == "Click here" && mark.get("points").is_true();
+    let waits = p.times("lesson") == 1 && p.newest("mood").get("mood").str() == "listening";
     p.event("{\"type\":\"did\"}");
-    failed && drawn && p.last("see") && p.times("step") == 0
+    failed && drawn && waits && p.newest("wipe").get("points").is_true() && p.last("see") && p.times("step") == 0
+}
+
+// Drawings
+
+fn drawings_start_early_and_come_once() -> bool {
+    let mut p = Play::new("mark the button", "");
+    p.screen(NOTES, NODES);
+    p.line(&begin("t1", "scribble"));
+    p.line(&grow("{\"items\":[{\"kind\":\"circle\",\"id\":1},{\"kind\":\"path\",\"points\":[1,2,"));
+    let early = p.times("draw") == 1;
+    p.line(&grow("30,40]}]"));
+    let next = p.times("draw") == 2;
+    p.call("scribble", "{\"items\":[{\"kind\":\"circle\",\"id\":1},{\"kind\":\"path\",\"points\":[1,2,30,40]}]}");
+    let (text, failed) = p.result();
+    early && next && p.times("draw") == 2 && p.times("where") == 0 && text == "Drawn." && !failed
+}
+
+/// The places in a line that the engine gave out.
+fn places(line: &Value) -> Vec<(f64, f64)> {
+    let n = |i: usize| line.list().get(i).and_then(|v| v.num()).unwrap_or(-1.0);
+    (0..line.list().len() / 2).map(|i| (n(2 * i), n(2 * i + 1))).collect()
+}
+
+fn lines_go_around_the_control() -> bool {
+    let mut p = Play::new("mark it", "");
+    p.screen(NOTES, NODES);
+    // The Send button is at 10 to 90 and 130 to 150. The arrow starts outside of the picture.
+    p.call("scribble", "{\"items\":[{\"kind\":\"circle\",\"id\":4},{\"kind\":\"box\",\"id\":4},{\"kind\":\"arrow\",\"x\":9000,\"y\":70,\"to_id\":4}]}");
+    let drawn: Vec<&Value> = p.done.iter().filter(|v| v.get("do").str() == "draw").collect();
+    let line = |i: usize, j: usize| match drawn.get(i).and_then(|d| d.get("lines").list().get(j)) {
+        Some(l) => places(l),
+        None => Vec::new(),
+    };
+    let around = [line(0, 0), line(1, 0)].iter().all(|line| {
+        let inside = |p: &(f64, f64)| p.0 > 12.0 && p.0 < 88.0 && p.1 > 132.0 && p.1 < 148.0;
+        let on_screen = |p: &(f64, f64)| p.0 >= 0.0 && p.0 < 1000.0 && p.1 >= 0.0 && p.1 < 800.0;
+        let sides = line.iter().any(|p| p.1 < 130.0) && line.iter().any(|p| p.1 > 150.0) && line.iter().any(|p| p.0 > 90.0);
+        sides && !line.iter().any(inside) && line.iter().all(on_screen)
+    });
+    // It ends just outside of the button, and starts on the screen.
+    let shaft = line(2, 0);
+    let ends = match (shaft.first(), shaft.last()) {
+        (Some(a), Some(b)) => a.0 > 950.0 && a.0 < 1000.0 && b.0 > 88.0 && b.0 < 112.0 && b.1 > 125.0 && b.1 < 165.0,
+        _ => false,
+    };
+    around && ends
+}
+
+const DREW: &str = "{\"type\":\"control_request\",\"request_id\":\"h1\",\"request\":{\"subtype\":\"hook_callback\",\"callback_id\":\"drew\",\"input\":{}}}";
+
+fn a_drawing_can_be_the_answer() -> bool {
+    let goes_on = |p: &Play| match p.lines.last() {
+        Some(v) => v.get("response").get("request_id").str() == "h1" && v.get("response").get("response").get("continue").is_null(),
+        None => false,
+    };
+    let mut p = Play::new("what is 6 times 7", "");
+    p.screen(NOTES, NODES);
+    p.call("scribble", "{\"items\":[{\"kind\":\"write\",\"x\":50,\"y\":60,\"text\":\"6 × 7\\n= 42\"}],\"say\":\"It is forty-two.\"}");
+    let d = p.newest("draw");
+    let written = d.get("text").str() == "6 × 7\n= 42" && d.get("x").num() == Some(100.0) && d.get("y").num() == Some(120.0) && d.get("side").str().is_empty();
+    p.line(DREW);
+    let over = !goes_on(&p);
+    p.ends("");
+    let done = p.newest("done").get("text").str() == "It is forty-two." && p.newest("done").get("ok").is_true();
+    // Without closing words, Claude goes on.
+    let mut q = Play::new("mark it and save", "");
+    q.screen(NOTES, NODES);
+    q.call("scribble", "{\"items\":[{\"kind\":\"circle\",\"id\":1}]}");
+    q.line(DREW);
+    written && over && done && goes_on(&q) && q.times("say") == 0
+}
+
+fn drawings_stay_until_they_are_wiped() -> bool {
+    let words = ["Clear it.", "wipe the screen", "please erase everything", "mita do", "isko saaf kar do", "मिटा दो", "remove the drawings"];
+    let others = ["clear the search field", "delete it", "remove it", "erase the last line", "clear the cache", "saaf", "ye note mita do please abhi", ""];
+    let heard = words.iter().all(|w| quick::is_wipe(w)) && !others.iter().any(|w| quick::is_wipe(w));
+    let mut p = Play::new("draw a line", "");
+    p.screen(NOTES, NODES);
+    p.call("scribble", "{\"items\":[{\"kind\":\"lines\",\"points\":[10,10,50,50]}],\"say\":\"There.\"}");
+    p.line(DREW);
+    p.ends("");
+    p.event("{\"type\":\"ask\",\"text\":\"clear it\"}");
+    let wiped = p.times("wipe") == 1 && p.last("done") && p.times("see") == 1;
+    // With nothing there, the same words are for Claude, who hears that the drawing is gone.
+    p.event("{\"type\":\"ask\",\"text\":\"clear it\"}");
+    p.screen(NOTES, NODES);
+    let told = match p.lines.last() {
+        Some(v) => json::write(v).contains("wiped your drawings"),
+        None => false,
+    };
+    heard && wiped && told && p.times("wipe") == 1
+}
+
+fn a_drawing_without_a_place_is_told() -> bool {
+    let mut p = Play::new("mark both", "");
+    p.screen(NOTES, NODES);
+    p.call("scribble", "{\"items\":[{\"kind\":\"circle\",\"id\":1},{\"kind\":\"circle\",\"id\":99}],\"say\":\"Marked.\"}");
+    let (text, failed) = p.result();
+    p.line(DREW);
+    let mut q = Play::new("mark it", "");
+    q.screen(NOTES, NODES);
+    q.call("scribble", "{\"items\":[{\"kind\":\"circle\"}]}");
+    let looks = q.last("see");
+    q.screen(NOTES, NODES);
+    let (none, nothing) = q.result();
+    failed && text.contains("no control 99") && p.times("draw") == 1 && p.times("say") == 0 && looks && nothing && none.contains("needs an id")
 }
 
 fn careful_asks_once_for_a_call() -> bool {
