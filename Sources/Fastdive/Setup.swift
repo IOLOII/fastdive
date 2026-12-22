@@ -63,6 +63,7 @@ final class Setup {
     }
 
     func removeKey() {
+        problem = nil
         Keychain.own.remove(dive.brain.rawValue)
         dive.reconnect()
     }

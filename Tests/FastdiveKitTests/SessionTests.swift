@@ -278,6 +278,32 @@ struct SessionTests {
         #expect(mock.all.map(\.asks) == [false, true])
     }
 
+    /// Claude Code itself is played by a small script here.
+    @Test func claudeCodeIsSpokenToOverItsPipes() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("claude-\(UUID().uuidString)")
+        try "#!/bin/sh\necho \"$1\"\nread line\necho \"$line\"\nread line\necho no more >&2\n".write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let session = ClaudeSession(path: file.path)
+        var lines: [String] = [], ends: [String] = []
+        session.onLine = { lines.append(String(decoding: $0, as: UTF8.self)) }
+        session.onClose = { ends.append($0) }
+        func settle(_ what: () -> Bool) async { for _ in 0..<600 where !what() { try? await Task.sleep(for: .milliseconds(5)) } }
+        session.start(arguments: ["-p"], environment: [:])
+        session.send(Data("नमस्ते".utf8))
+        await settle { lines.count == 2 }
+        #expect(lines == ["-p", "नमस्ते"] && ends.isEmpty)
+        session.send(Data("bye".utf8))
+        await settle { !ends.isEmpty }
+        #expect(ends == ["no more"])
+        // One that is stopped goes without a word.
+        session.start(arguments: ["again"], environment: [:])
+        await settle { lines.count == 3 }
+        session.stop()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(lines.last == "again" && ends.count == 1)
+    }
+
     @Test func aKeyIsKeptAndRemoved() {
         let own = Keychain(service: "co.velofy.fastdive.test.\(UUID().uuidString)")
         defer { own.remove("gemini") }

@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func think(_ item: NSMenuItem) {
         guard let brain = item.representedObject as? Brain else { return }
-        dive.brain = brain
+        setup.think(with: brain)
         if brain.lacksKey { dive.setUp() }
     }
 

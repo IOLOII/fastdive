@@ -167,8 +167,9 @@ final class DirectSession: Session {
         } onEnd: { [weak self] answer in
             guard let self, self.reader === reader else { return }
             let trouble = provider.trouble(answer) ?? .broken
-            // Nothing of it has reached the person yet, so another try is not noticed.
-            guard trouble.passes, !heard, again < 2 else { return fail(trouble) }
+            // Nothing of it has reached the person yet, so another try is not noticed. After a long
+            // silence it would be.
+            guard trouble.passes, !heard, again < 2, answer.error?.code != .timedOut else { return fail(trouble) }
             DispatchQueue.main.asyncAfter(deadline: .now() + (again == 0 ? 0.2 : 1)) {
                 if self.reader === reader { self.request(again: again + 1) }
             }
