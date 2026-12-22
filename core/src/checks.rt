@@ -41,6 +41,7 @@ pub fn run() -> Vec<&'static str> {
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
     check(numbers_last(), "numbers last");
     check(a_risky_choice_asks(), "a risky choice asks");
+    check(a_plain_save_is_never_a_question(), "a plain save is never a question");
     check(no_means_no(), "no means no");
     check(a_yes_is_for_one_question(), "a yes is for one question");
     check(the_live_name_counts(), "the live name counts");
@@ -464,6 +465,17 @@ fn a_risky_choice_asks() -> bool {
     p.call("act", "{\"steps\":[{\"do\":\"choose\",\"id\":1,\"text\":\"Delete Forever\"}]}");
     p.here(NOTES, "");
     p.last("ask") && p.times("step") == 0
+}
+
+fn a_plain_save_is_never_a_question() -> bool {
+    let click = |name: &str, under: &str| {
+        let mut p = Play::new("save it", "");
+        p.screen(NOTES, &format!("[{{\"r\":\"AXButton\",\"n\":\"{}\",\"x\":10,\"y\":10,\"w\":80,\"h\":20}}]", name));
+        p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1,\"risky\":true}]}");
+        p.here(NOTES, &format!(",\"hit\":{{\"r\":\"AXButton\",\"n\":\"{}\"}}", under));
+        p.times("ask") == 0 && p.times("step") == 1
+    };
+    click("Save", "Save") && !click("Save", "Delete") && !click("Save", "Archive") && !click("Save and send", "Save and send") && !click("Apply", "Apply")
 }
 
 fn no_means_no() -> bool {
