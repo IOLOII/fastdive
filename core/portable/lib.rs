@@ -15,6 +15,8 @@ mod engine;
 mod face;
 #[path = "../src/guard.rt"]
 mod guard;
+#[path = "../src/ink.rt"]
+mod ink;
 #[path = "../src/json.rt"]
 mod json;
 #[path = "../src/motion.rt"]
@@ -150,6 +152,12 @@ pub unsafe extern "C" fn fd_after_own(text: *const u8, len: usize, own: *const u
         (Ok(text), Ok(own)) => talk::after_own(text, own),
         _ => 0,
     }
+}
+
+/// Whether the words only ask to wipe what is drawn.
+#[no_mangle]
+pub unsafe extern "C" fn fd_wipes(text: *const u8, len: usize) -> bool {
+    std::str::from_utf8(slice(text, len)).is_ok_and(quick::is_wipe)
 }
 
 /// Milliseconds that the pointer takes from one point to another.

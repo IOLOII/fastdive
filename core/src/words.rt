@@ -81,6 +81,31 @@ fn letter(b: Option<&u8>) -> bool {
     }
 }
 
+/// Whether both say the same, whatever their capitals and commas.
+pub fn same(a: &str, b: &str) -> bool {
+    bare(a) == bare(b)
+}
+
+fn bare(s: &str) -> String {
+    let mut out = String::new();
+    for word in s.split_whitespace() {
+        let before = out.len();
+        if before > 0 {
+            out.push(' ');
+        }
+        let start = out.len();
+        for c in word.chars() {
+            if c.is_alphanumeric() {
+                out.extend(c.to_lowercase());
+            }
+        }
+        if out.len() == start {
+            out.truncate(before);
+        }
+    }
+    out
+}
+
 pub fn count(s: &str) -> usize {
     s.split_whitespace().count()
 }

@@ -15,6 +15,8 @@ It is an open source answer to OpenAI's Skydive, for people who use Claude.
 
 Say "show me how to…" and it points at the next thing to press, and leaves the pressing to you. Say "stop", press Escape, click, type or grab the mouse, and it lets go.
 
+It also draws. Say "circle what I still have to fill" or "sketch how this works", and it scribbles on the screen by hand. The drawing stays, and your clicks go through it. Say "clear it", press Escape, or use the X that comes up beside it.
+
 It needs macOS 26 or later on Apple silicon.
 
 ## What it will not do without you

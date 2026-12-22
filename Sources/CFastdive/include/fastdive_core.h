@@ -21,6 +21,7 @@ int32_t fd_nods(const uint8_t *text, size_t len);
 _Bool fd_hushes(const uint8_t *text, size_t len);
 _Bool fd_hindi(const uint8_t *text, size_t len);
 size_t fd_after_own(const uint8_t *text, size_t len, const uint8_t *own, size_t own_len);
+_Bool fd_wipes(const uint8_t *text, size_t len);
 uint64_t fd_glide_time(double x0, double y0, double x1, double y1);
 FdPoint fd_glide(double x0, double y0, double x1, double y1, double part);
 FdFace *fd_face_new(void);

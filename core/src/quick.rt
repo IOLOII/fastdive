@@ -66,6 +66,29 @@ fn scroll(lines: f64) -> Step {
     s
 }
 
+/// Whether the words only ask to wipe what is drawn. This holds while there is a drawing.
+pub fn is_wipe(ask: &str) -> bool {
+    let lower = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!' | '।')).to_lowercase();
+    let plain = lower.strip_prefix("please ").unwrap_or(&lower);
+    let plain = plain.strip_suffix(" please").unwrap_or(plain);
+    // In Hindi the verb comes last.
+    for verb in ["mita do", "mitao", "mita de", "saaf karo", "saaf kar do", "saf karo", "saf kar do", "मिटा दो", "मिटाओ", "साफ करो", "साफ कर दो", "साफ़ करो", "साफ़ कर दो"].iter() {
+        if let Some(what) = plain.strip_suffix(*verb) {
+            return matches!(what.trim(), "" | "isko" | "ise" | "ye" | "yeh" | "sab" | "sab kuch" | "screen" | "drawing" | "इसे" | "इसको" | "ये" | "यह" | "सब" | "सब कुछ" | "स्क्रीन");
+        }
+    }
+    for verb in ["clear", "wipe", "erase", "remove", "hide"].iter() {
+        if let Some(what) = plain.strip_prefix(*verb) {
+            let what = what.trim_end_matches(" off").trim_end_matches(" away").trim();
+            let named = matches!(what, "the drawing" | "the drawings" | "your drawing" | "your drawings" | "the ink" | "the scribble" | "the scribbles");
+            let any = matches!(what, "" | "it" | "that" | "this" | "all" | "it all" | "all of it" | "everything" | "the screen" | "my screen" | "screen");
+            // Other things are removed and hidden too, so these need the name of the drawing.
+            return named || (any && !matches!(*verb, "remove" | "hide"));
+        }
+    }
+    false
+}
+
 /// Words that mean stop, in the languages that the guard knows.
 pub fn is_stop(ask: &str) -> bool {
     let plain = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!')).to_lowercase();

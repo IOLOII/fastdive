@@ -11,6 +11,7 @@ mod checks;
 mod engine;
 mod face;
 mod guard;
+mod ink;
 mod json;
 mod kernel;
 mod motion;

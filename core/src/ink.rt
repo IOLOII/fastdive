@@ -1,0 +1,399 @@
+//! Drawing by hand: turns what Claude wants on the screen into lines that look drawn, and says
+//! where the words go. The app only follows the lines with its pen.
+use crate::json::{self, Object, Value};
+use crate::screen::Screen;
+use crate::words;
+
+/// The inks that Claude can name. The first one is for everything else.
+pub const COLORS: &[&str] = &["red", "orange", "yellow", "green", "blue", "pink", "white", "black"];
+
+/// Points between two places on a drawn line.
+const STEP: f64 = 5.0;
+const MOST_POINTS: usize = 400;
+const MOST_LETTERS: usize = 900;
+/// Drawings keep this far from the edge of the screen.
+const MARGIN: f64 = 4.0;
+
+type Point = (f64, f64);
+
+/// A part of the screen. A single point has no size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Area {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+impl Area {
+    fn at(p: Point) -> Area {
+        Area { x: p.0, y: p.1, w: 0.0, h: 0.0 }
+    }
+
+    fn middle(&self) -> Point {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+
+    fn is_point(&self) -> bool {
+        self.w <= 0.0 || self.h <= 0.0
+    }
+
+    /// The same middle, with at least `least` on each side, and `room` around it.
+    fn around(&self, least: f64, room: f64) -> Area {
+        let (x, y) = self.middle();
+        let (w, h) = (self.w.max(least) + 2.0 * room, self.h.max(least) + 2.0 * room);
+        Area { x: x - w / 2.0, y: y - h / 2.0, w, h }
+    }
+
+    /// Where a line from the middle to `p` leaves this area, and `gap` further.
+    fn edge(&self, p: Point, gap: f64) -> Point {
+        let (x, y) = self.middle();
+        let (dx, dy) = (p.0 - x, p.1 - y);
+        let far = dx.hypot(dy);
+        if far < 1.0 {
+            return (x, y);
+        }
+        let across = if dx.abs() > 0.01 { self.w / 2.0 / dx.abs() } else { 1.0 };
+        let down = if dy.abs() > 0.01 { self.h / 2.0 / dy.abs() } else { 1.0 };
+        let part = (across.min(down) + gap / far).min(0.8);
+        (x + dx * part, y + dy * part)
+    }
+}
+
+/// Reads one item and draws it on `screen`. What comes back is for the app's pen.
+pub fn draw(v: &Value, screen: &Screen) -> Result<Object, String> {
+    let from = place(screen, v.get("id"), v.get("x"), v.get("y"))?;
+    let to = place(screen, v.get("to_id"), v.get("to_x"), v.get("to_y"))?;
+    let text = letters(v.get("text").str());
+    let mut lines: Vec<Vec<Point>> = Vec::new();
+    // The words belong to `area`, on this side of it. Without a side they start right there.
+    let mut side = "below";
+    let mut area: Area;
+    let need = |a: Option<Area>| a.ok_or_else(|| String::from("it needs an id, or x and y"));
+    // Two places are the corners of a shape. Around a control it keeps a distance.
+    let corners = to.is_some() && v.get("id").is_null() && v.get("to_id").is_null();
+    let kind = match v.get("kind").str() {
+        "" => "circle",
+        k => k,
+    };
+    match kind {
+        "write" => {
+            area = need(from)?;
+            if text.trim().is_empty() {
+                return Err(String::from("there are no words to write"));
+            }
+            if area.is_point() {
+                side = "";
+                if let Some(end) = v.get("to_x").num() {
+                    area.w = (screen.point(end, 0.0).0 - area.x).max(0.0);
+                }
+            }
+        }
+        "circle" => {
+            area = whole(need(from)?, to);
+            let line = ring(area.around(if corners { 12.0 } else { 30.0 }, 0.0), corners);
+            area = bounds(&line);
+            lines.push(line);
+        }
+        "box" | "card" => {
+            area = whole(need(from)?, to).around(24.0, if corners { 0.0 } else { 7.0 });
+            lines.push(frame(area));
+            if kind == "card" {
+                side = "in";
+            }
+        }
+        "cross" => {
+            area = whole(need(from)?, to).around(24.0, 2.0);
+            let Area { x, y, w, h } = area;
+            lines.push(curve(&[(x, y), (x + w * 0.52, y + h * 0.46), (x + w, y + h)]));
+            lines.push(curve(&[(x + w, y - 1.0), (x + w * 0.47, y + h * 0.53), (x - 1.0, y + h)]));
+        }
+        "underline" => {
+            let a = need(from)?;
+            let (start, end) = match to {
+                Some(b) if a.is_point() => (a.middle(), b.middle()),
+                _ if a.is_point() => (a.middle(), (a.x + 120.0, a.y)),
+                _ => ((a.x - 3.0, a.y + a.h + 3.0), (a.x + a.w + 3.0, a.y + a.h + 2.0)),
+            };
+            lines.push(curve(&bow(start, end, 0.012)));
+            area = bounds(&lines[0]);
+        }
+        "arrow" => {
+            let (start, end) = match (from, to) {
+                (Some(a), Some(b)) => (a.edge(b.middle(), 5.0), b.edge(a.middle(), 7.0)),
+                (one, other) => {
+                    // With one end, it points there from the side that has room.
+                    let b = need(one.or(other))?;
+                    let (x, y) = b.middle();
+                    let left = if x > screen.w / 2.0 { -1.0 } else { 1.0 };
+                    let up = if y > screen.h / 2.0 { -1.0 } else { 1.0 };
+                    let start = (x + left * (b.w / 2.0 + 62.0), y + up * (b.h / 2.0 + 58.0));
+                    (start, b.edge(start, 7.0))
+                }
+            };
+            let shaft = bow(start, end, 0.09);
+            lines.push(curve(&shaft));
+            lines.push(head(shaft[1], end, start));
+            let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+            side = match (dx.abs() > dy.abs(), dx > 0.0, dy > 0.0) {
+                (true, true, _) => "left",
+                (true, false, _) => "right",
+                (_, _, true) => "above",
+                _ => "below",
+            };
+            area = Area::at(start).around(8.0, 0.0);
+        }
+        "path" | "lines" => {
+            let points = pairs(v.get("points"), screen);
+            if points.len() < 2 {
+                return Err(String::from("it needs at least two points"));
+            }
+            lines.push(through(&points, if kind == "path" { 130.0 } else { 0.0 }));
+            area = bounds(&lines[0]);
+        }
+        other => return Err(format!("there is no kind called \"{}\"", words::clip(other, 30))),
+    }
+
+    let size = match v.get("size").num() {
+        Some(s) if s > 0.0 => (s / screen.scale).max(13.0).min(220.0),
+        _ if kind == "write" => 28.0,
+        _ => 24.0,
+    };
+    let color = match COLORS.iter().find(|c| **c == v.get("color").str()) {
+        Some(c) => *c,
+        None => COLORS[0],
+    };
+    let lines = lines.iter().map(|line| flat(line, screen)).collect();
+    Ok(json::object()
+        .with("lines", Value::List(lines))
+        .text("text", text.trim_end())
+        .text("side", side)
+        .with("x", Value::Num(area.x))
+        .with("y", Value::Num(area.y))
+        .with("w", Value::Num(area.w))
+        .with("h", Value::Num(area.h))
+        .with("size", Value::Num(size))
+        .text("color", color))
+}
+
+/// The control that `id` names, or the point at `x` and `y`.
+fn place(screen: &Screen, id: &Value, x: &Value, y: &Value) -> Result<Option<Area>, String> {
+    if let Some(id) = id.uint() {
+        return match screen.find(id) {
+            Some(t) => Ok(Some(Area { x: t.x, y: t.y, w: t.w, h: t.h })),
+            None => Err(format!("there is no control {} in the latest list", id)),
+        };
+    }
+    Ok(match (x.num(), y.num()) {
+        (Some(x), Some(y)) => Some(Area::at(screen.point(x, y))),
+        _ => None,
+    })
+}
+
+/// Both ends together: a control and another one, or two corners.
+fn whole(a: Area, b: Option<Area>) -> Area {
+    let b = match b {
+        Some(b) => b,
+        None => return a,
+    };
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Area { x, y, w: (a.x + a.w).max(b.x + b.w) - x, h: (a.y + a.h).max(b.y + b.h) - y }
+}
+
+/// Words with their line breaks, and no other control characters.
+fn letters(text: &str) -> String {
+    text.chars().filter(|c| *c == '\n' || !c.is_control()).take(MOST_LETTERS).collect()
+}
+
+/// The points of a path, given as x,y,x,y or as pairs.
+fn pairs(v: &Value, screen: &Screen) -> Vec<Point> {
+    let mut flat: Vec<f64> = Vec::new();
+    for part in v.list().iter() {
+        if let Some(n) = part.num() {
+            flat.push(n);
+        }
+        for n in part.list().iter() {
+            flat.push(n.num().unwrap_or(0.0));
+        }
+    }
+    flat.chunks_exact(2).take(MOST_POINTS).map(|p| screen.point(p[0], p[1])).collect()
+}
+
+fn flat(line: &[Point], screen: &Screen) -> Value {
+    let keep = |v: f64, size: f64| Value::Num(v.min(size - MARGIN).max(MARGIN));
+    let mut out = Vec::new();
+    for (x, y) in line.iter() {
+        out.push(keep(*x, screen.w));
+        out.push(keep(*y, screen.h));
+    }
+    Value::List(out)
+}
+
+fn bounds(line: &[Point]) -> Area {
+    let mut a = match line.first() {
+        Some(p) => Area::at(*p),
+        None => Area::at((0.0, 0.0)),
+    };
+    for p in line.iter() {
+        a = whole(a, Some(Area::at(*p)));
+    }
+    a
+}
+
+// The shapes
+
+/// A ring as a right hand draws it: from the upper right over the left side, and a bit past
+/// the start. Around something wide it has flatter sides, so that it stays close. It
+/// goes around the corners of `a`, or fits `inside` it.
+fn ring(a: Area, inside: bool) -> Vec<Point> {
+    let (x, y) = a.middle();
+    let long = a.w.max(a.h) / a.w.min(a.h).max(1.0);
+    let bend = 2.0 + (0.35 * (long - 1.0)).min(1.4);
+    let (reach, room) = if inside { (1.0, 0.0) } else { (0.92 * 2.0_f64.powf(1.0 / bend), 8.0) };
+    let (rx, ry) = (a.w / 2.0 * reach + room, a.h / 2.0 * reach + room);
+    let tail = (0.14 * rx.min(ry)).max(3.5).min(10.0);
+    let mut way = Vec::new();
+    const PARTS: usize = 30;
+    for i in 0..=PARTS {
+        let part = i as f64 / PARTS as f64;
+        let turn = -1.05 - part * 6.85;
+        // It comes from outside and goes out again, so its two ends cross.
+        let out = tail * (0.6 * (1.0 - part / 0.14).max(0.0) + (1.0 - (1.0 - part) / 0.14).max(0.0));
+        let round = |c: f64| c.signum() * c.abs().powf(2.0 / bend);
+        way.push((x + (rx + out) * round(turn.cos()), y + (ry + out) * round(turn.sin())));
+    }
+    curve(&way)
+}
+
+/// A box in one go, with soft corners and ends that cross.
+fn frame(a: Area) -> Vec<Point> {
+    let Area { x, y, w, h } = a;
+    let r = (w.min(h) * 0.2).min(10.0);
+    // How far the middle of a round corner is from both sides.
+    let cut = r * 0.3;
+    curve(&[
+        (x - 5.0, y + 1.0),
+        (x + w - r, y - 1.0),
+        (x + w - cut, y + cut),
+        (x + w, y + r),
+        (x + w + 1.0, y + h - r),
+        (x + w - cut, y + h - cut),
+        (x + w - r, y + h),
+        (x + r, y + h + 1.0),
+        (x + cut, y + h - cut),
+        (x, y + h - r),
+        (x + 1.0, y - 6.0),
+    ])
+}
+
+/// A line with a slight bend, as an arm draws it.
+fn bow(a: Point, b: Point, bend: f64) -> [Point; 3] {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    // It bends upwards, whichever way it goes.
+    let up = if dx > 0.0 { bend } else { -bend };
+    [a, ((a.0 + b.0) / 2.0 + dy * up, (a.1 + b.1) / 2.0 - dx * up), b]
+}
+
+/// The head of an arrow that comes from `before` and ends at `tip`.
+fn head(before: Point, tip: Point, start: Point) -> Vec<Point> {
+    let far = (tip.0 - start.0).hypot(tip.1 - start.1);
+    let size = (far * 0.24).max(13.0).min(28.0);
+    let way = (tip.1 - before.1).atan2(tip.0 - before.0);
+    let barb = |turn: f64| (tip.0 - size * (way + turn).cos(), tip.1 - size * (way + turn).sin());
+    curve(&[barb(0.52), tip, barb(-0.48)])
+}
+
+// The hand
+
+/// A shape's line. It is smooth, but for the turns that are meant as corners.
+fn curve(points: &[Point]) -> Vec<Point> {
+    through(points, 65.0)
+}
+
+/// A line through `points` with the small waver of a hand. Turns of more than `sharp` degrees
+/// stay corners, and the others become round.
+fn through(points: &[Point], sharp: f64) -> Vec<Point> {
+    // Two steps of length 1 with such a turn between them come this far.
+    let least = 2.0 * (sharp / 2.0).to_radians().cos();
+    let mut way: Vec<Point> = Vec::new();
+    for p in points.iter() {
+        let new = match way.last() {
+            Some(q) => (p.0 - q.0).hypot(p.1 - q.1) > 0.5,
+            None => true,
+        };
+        if new {
+            way.push(*p);
+        }
+    }
+    let mut out: Vec<Point> = Vec::new();
+    for i in 1..way.len() {
+        let (a, b) = (way[i - 1], way[i]);
+        let long = (b.0 - a.0).hypot(b.1 - a.1);
+        let (start, end) = (heading(&way, i - 1, i, least), heading(&way, i, i, least));
+        let steps = (long / STEP).ceil().max(1.0).min(600.0) as usize;
+        for s in 0..steps {
+            let t = s as f64 / steps as f64;
+            let (t2, t3) = (t * t, t * t * t);
+            let (h1, h2, h3, h4) = (2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t, 3.0 * t2 - 2.0 * t3, t3 - t2);
+            out.push((
+                h1 * a.0 + h2 * start.0 + h3 * b.0 + h4 * end.0,
+                h1 * a.1 + h2 * start.1 + h3 * b.1 + h4 * end.1,
+            ));
+        }
+    }
+    if let Some(last) = way.last() {
+        out.push(*last);
+    }
+    waver(&mut out);
+    out
+}
+
+/// Which way the line goes at point `at`, and how strongly, on its part that ends at point `to`.
+fn heading(way: &[Point], at: usize, to: usize, least: f64) -> Point {
+    let step = |i: usize| (way[i].0 - way[i - 1].0, way[i].1 - way[i - 1].1);
+    if at == 0 || at + 1 >= way.len() {
+        return step(to);
+    }
+    let (into, out) = (step(at), step(at + 1));
+    let (before, after) = (into.0.hypot(into.1), out.0.hypot(out.1));
+    let (x, y) = (into.0 / before + out.0 / after, into.1 / before + out.1 / after);
+    let far = x.hypot(y);
+    if far < least {
+        return step(to);
+    }
+    // A short part beside a long one bends the line only there.
+    let long = if to == at { before } else { after };
+    let much = long.min(2.0 * before.min(after)) / far;
+    (x * much, y * much)
+}
+
+/// Moves each point a little, slowly from one side to the other. The ends stay where they are,
+/// so that lines meet, and the same line always wavers in the same way.
+fn waver(line: &mut Vec<Point>) {
+    let long = line.len() as f64 * STEP;
+    let much = (long * 0.007).max(0.5).min(3.0);
+    let seed = match line.first() {
+        Some((x, y)) => (x.abs() as u64).wrapping_mul(31).wrapping_add(y.abs() as u64),
+        None => 0,
+    };
+    let last = line.len().saturating_sub(1);
+    for (i, p) in line.iter_mut().enumerate() {
+        let much = much * (i.min(last - i) as f64 / 5.0).min(1.0);
+        let at = i as f64 * STEP / (long / 8.0).max(64.0);
+        p.0 += much * noise(at, seed);
+        p.1 += much * noise(at, seed.wrapping_add(977));
+    }
+}
+
+/// A smooth curve through random heights from -1 to 1, one at each whole number.
+fn noise(at: f64, seed: u64) -> f64 {
+    let step = at as u64;
+    let height = |n: u64| {
+        let mut h = n.wrapping_mul(0x9E3779B97F4A7C15).wrapping_add(seed.wrapping_mul(0xD1B54A32D192ED03));
+        h = (h ^ (h >> 31)).wrapping_mul(0xBF58476D1CE4E5B9);
+        ((h >> 33) % 2001) as f64 / 1000.0 - 1.0
+    };
+    let part = at - step as f64;
+    let ease = part * part * (3.0 - 2.0 * part);
+    height(step) * (1.0 - ease) + height(step.wrapping_add(1)) * ease
+}

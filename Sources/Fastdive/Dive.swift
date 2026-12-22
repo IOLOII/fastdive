@@ -18,7 +18,12 @@ final class Dive {
     /// The words are only a hint to speak.
     private(set) var hinting = false
     private(set) var question: Question? { didSet { onQuestion?(question) } }
-    private(set) var marks: [Command.Mark] = [] { didSet { onMarks?(marks) } }
+    /// What is drawn on the screen. It stays until the person wipes it.
+    let ink = Ink()
+    /// It drew something for this request, so it stays beside that.
+    private(set) var drawn = false
+    /// It holds the pen.
+    var drawing: Bool { ink.moving && phase != .listening }
     /// Whether steps have run, so that the mascot belongs beside the pointer.
     private(set) var acting = false
     /// Listens all the time for its name.
@@ -42,7 +47,6 @@ final class Dive {
 
     @ObservationIgnored var onPhase: ((Phase) -> Void)?
     @ObservationIgnored var onQuestion: ((Question?) -> Void)?
-    @ObservationIgnored var onMarks: (([Command.Mark]) -> Void)?
     @ObservationIgnored var onSetup: (() -> Void)?
 
     let voice = Voice()
@@ -89,6 +93,11 @@ final class Dive {
         session.onLine = { [unowned self] in engine.line($0) }
         session.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
         watch.onStop = { [unowned self] in phase == .listening ? leave() : stop() }
+        watch.onEscape = { [unowned self] in
+            if phase == .listening { return leave() }
+            stop()
+            wipe()
+        }
         watch.onDid = { [unowned self] in engine.event("did") }
         // Somebody speaks, so it listens. A film does not stop it.
         voice.onStart = { [unowned self] in if mouth.busy, !Room.isShared { mouth.held = true } }
@@ -247,7 +256,7 @@ final class Dive {
         dozing?.cancel()
         cut = mouth.busy ? mouth.said(since: mouth.quiet - 3) : nil
         quieten()
-        marks = []
+        drawn = false
         acting = false
         prefix = ""
         sure = false
@@ -277,6 +286,7 @@ final class Dive {
     private func meant(_ text: String) -> Bool {
         if Name.request(in: text) != nil { return true }
         if busy, begun || !mouth.busy { return more || (Name.objection(in: text) == .correction && !Room.isShared) }
+        if !formal, !ink.isEmpty, Name.wipes(text) { return true }
         // Anything goes while the two are talking, unless others can be heard too. Else it has to
         // sound like a request, and to come from the person and not from a call or a film.
         if mouth.busy || voice.began < talking { return !Room.isShared || Name.asks(text) }
@@ -383,10 +393,10 @@ final class Dive {
         quieten()
         // Somebody may just begin to answer.
         if phase == .listening { voice.drop() }
-        watch.mode = .off
+        watch.mode = quiet
         mood = .calm
         words = ""
-        marks = []
+        drawn = false
         acting = false
         phase = .idle
         rest()
@@ -428,6 +438,17 @@ final class Dive {
     /// Whether to say things aloud. In a call others would hear it.
     private var speaks: Bool { aloud && Room.isAudible && !Room.isInCall }
 
+    /// Wipes the drawings. The engine tells Claude, who cannot see it.
+    func wipe() {
+        guard !ink.isEmpty else { return }
+        ink.wipe()
+        engine.event("wiped")
+        if phase == .idle { watch.mode = .off }
+    }
+
+    /// Escape wipes the drawings, so it counts for as long as there are any.
+    private var quiet: Watch.Mode { ink.isEmpty ? .off : .escape }
+
     func setUp() {
         if phase == .listening { leave() }
         onSetup?()
@@ -458,6 +479,7 @@ final class Dive {
             link = .signedOut
             onSetup?()
         case "begin":
+            ink.wipe(points: true)
             watch.mode = c.show == true ? .escape : .takeover
         case "mood":
             mood = Self.moods[c.mood ?? ""] ?? .calm
@@ -487,15 +509,20 @@ final class Dive {
             watch.mode = .escape
             question = Question(n: c.n ?? 0, title: c.title ?? "", detail: c.detail ?? "", grave: c.grave ?? false)
         case "draw":
-            begun = true
-            marks = c.marks ?? []
+            (drawn, begun) = (true, true)
             words = ""
-            watch.mode = c.wait == true ? .lesson : .escape
+            watch.mode = .escape
+            ink.add(c, on: eyes.display)
+        case "wipe":
+            ink.wipe(points: c.points ?? false)
+        case "lesson":
+            watch.mode = .lesson
         case "halt":
             hands.halt()
             question = nil
-            marks = []
+            ink.stop()
         case "stopped":
+            ink.stop()
             if busy { end("Stopped.", .calm) }
         case "done":
             end(c.text ?? "", c.ok == true ? .happy : .sorry)
@@ -519,6 +546,7 @@ final class Dive {
 
     private func step(_ c: Command) {
         (acting, begun) = (true, true)
+        watch.mode = .takeover
         words = c.label ?? ""
         let app = front
         Task {
@@ -549,13 +577,14 @@ final class Dive {
 
     /// Waits for an answer to a question, or leaves after there was time to read the words.
     private func settle(_ text: String, heard: Bool = false) {
-        watch.mode = .off
+        watch.mode = quiet
         if mood == .happy, text.hasSuffix("?"), Voice.allowed {
             attend()
             return wait(for: text)
         }
-        // Drawings stay for as long as the words do.
-        let time = heard ? marks.isEmpty ? 1.6 : 4 : min(max(1.4, Double(text.count) * 0.065 + (marks.isEmpty ? 1.2 : 4)), 24)
+        let reading = min(max(1.4, Double(text.count) * 0.065 + 1.2), 24)
+        // The words come when the pen is done.
+        let time = (heard ? 1.6 : reading) + ink.left
         talking = Date() + max(time, 10)
         fade(after: time)
     }
