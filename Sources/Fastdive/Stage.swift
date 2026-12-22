@@ -1,0 +1,161 @@
+import AppKit
+import FastdiveKit
+import SwiftUI
+
+/// A borderless panel above everything. It never takes the front app's place, or its keys.
+final class Panel: NSPanel {
+    init(clicks: Bool) {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        ignoresMouseEvents = !clicks
+        animationBehavior = .none
+    }
+
+    override var canBecomeKey: Bool { false }
+}
+
+/// Its buttons work at the first click, though the panel is not the key window.
+private final class FirstClick<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Puts the mascot and its words on the screen, in the place that fits the moment.
+@MainActor
+final class Stage: NSObject {
+    private let dive: Dive
+    private let companion = Panel(clicks: false)
+    private let question = Panel(clicks: true)
+    private let marks = Panel(clicks: false)
+    private var view: NSHostingView<CompanionView>?
+    private var link: CADisplayLink?
+    /// The middle of the mascot, and how fast it moves.
+    private var place = CGPoint.zero
+    private var speed = CGPoint.zero
+    private var side = CompanionView.Side.below
+    private var last: CFTimeInterval = 0
+
+    init(_ dive: Dive) {
+        self.dive = dive
+        super.init()
+        dive.onPhase = { [unowned self] in $0 == .idle ? leave() : appear() }
+        dive.onQuestion = { [unowned self] in ask($0) }
+        dive.onMarks = { [unowned self] in draw($0) }
+    }
+
+    /// The screen that the person looks at: the one with the pointer.
+    private var screen: NSScreen {
+        NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main ?? NSScreen.screens[0]
+    }
+
+    // MARK: The mascot
+
+    private func appear() {
+        if link != nil { return }
+        let screen = screen
+        if !companion.isVisible || companion.alphaValue < 1 { place = CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
+        speed = .zero
+        side = .below
+        let view = NSHostingView(rootView: content)
+        self.view = view
+        companion.contentView = view
+        companion.setFrame(NSRect(origin: origin, size: CompanionView.size), display: true)
+        companion.alphaValue = 1
+        companion.orderFrontRegardless()
+        last = CACurrentMediaTime()
+        link = screen.displayLink(target: self, selector: #selector(tick))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    private func leave() {
+        link?.invalidate()
+        link = nil
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            companion.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.link == nil else { return }
+                self.companion.orderOut(nil)
+                self.companion.contentView = nil
+            }
+        }
+    }
+
+    private var content: CompanionView {
+        CompanionView(dive: dive, side: side) { [weak self] in
+            guard let self else { return .zero }
+            let mouse = NSEvent.mouseLocation
+            return CGPoint(x: (mouse.x - self.place.x) / 260, y: (self.place.y - mouse.y) / 260)
+        }
+    }
+
+    private var origin: CGPoint {
+        CGPoint(x: place.x - CompanionView.size.width / 2, y: place.y - CompanionView.size.height / 2)
+    }
+
+    /// Where the mascot wants to be. It listens and thinks at the centre, and works beside the
+    /// pointer. Once it is done it stays put, so that its words can be read.
+    private var goal: CGPoint? {
+        if let mark = dive.marks.first {
+            let r = Self.flip(mark.rect.offsetBy(dx: dive.eyes.display.minX, dy: dive.eyes.display.minY))
+            return CGPoint(x: r.minX - 40, y: r.midY)
+        }
+        guard dive.acting, dive.mood == .working || dive.mood == .thinking else { return nil }
+        let mouse = NSEvent.mouseLocation
+        return CGPoint(x: mouse.x + (side == .left ? -38 : 42), y: mouse.y - 30)
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        let dt = min(now - last, 1.0 / 30)
+        last = now
+        companion.alphaValue = dive.question == nil ? 1 : 0
+        let frame = (NSScreen.screens.first { $0.frame.contains(place) } ?? screen).frame
+        if let goal {
+            let to = CGPoint(x: min(max(goal.x, frame.minX + 26), frame.maxX - 26), y: min(max(goal.y, frame.minY + 26), frame.maxY - 50))
+            speed.x += ((to.x - place.x) * 420 - speed.x * 36) * dt
+            speed.y += ((to.y - place.y) * 420 - speed.y * 36) * dt
+            place.x += speed.x * dt
+            place.y += speed.y * dt
+        }
+        // The words need room.
+        let edge = frame.maxX - CompanionView.reach - (side == .left ? 90 : 40)
+        let best: CompanionView.Side = !dive.acting && dive.marks.isEmpty ? .below : place.x > edge ? .left : .right
+        if best != side {
+            side = best
+            view?.rootView = content
+        }
+        companion.setFrameOrigin(origin)
+    }
+
+    // MARK: The question and the marks
+
+    private func ask(_ q: Dive.Question?) {
+        guard let q else { return question.orderOut(nil) }
+        let view = FirstClick(rootView: QuestionView(dive: dive, question: q))
+        let (size, frame) = (view.fittingSize, screen.frame)
+        question.contentView = view
+        question.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height), display: true)
+        question.orderFrontRegardless()
+    }
+
+    private func draw(_ all: [Command.Mark]) {
+        guard !all.isEmpty else { return marks.orderOut(nil) }
+        marks.contentView = NSHostingView(rootView: MarksView(marks: all))
+        marks.setFrame(Self.flip(dive.eyes.display), display: true)
+        marks.alphaValue = 0
+        marks.orderFrontRegardless()
+        marks.animator().alphaValue = 1
+    }
+
+    /// Events count from the top of the first screen, and windows from its bottom.
+    static func flip(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX, y: (NSScreen.screens.first?.frame.height ?? 0) - r.maxY, width: r.width, height: r.height)
+    }
+}

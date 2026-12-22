@@ -1,0 +1,266 @@
+//! What a step could cost, and what Fastdive will not do at all.
+//!
+//! Claude may say that a step is risky. It cannot say that one is safe: these rules decide.
+//! Each step is weighed against what is in front of the person at that moment, not against
+//! the list that Claude read a second ago.
+use crate::json::Value;
+use crate::screen;
+use crate::step::{Keys, Step, Verb};
+use crate::words;
+
+/// Looking around: nothing changes.
+pub const LOOK: u64 = 0;
+/// Everyday work that can be taken back.
+pub const WORK: u64 = 1;
+/// Sends, pays, deletes or runs something. Always asks first.
+pub const GRAVE: u64 = 2;
+
+/// A control as macOS names it right now.
+#[derive(Clone)]
+pub struct Named {
+    pub role: &'static str,
+    pub name: String,
+    pub secret: bool,
+}
+
+impl Named {
+    fn read(v: &Value) -> Option<Named> {
+        let sub = v.get("s").str();
+        let role = match screen::role(v.get("r").str(), sub) {
+            Some(r) => r,
+            None => "",
+        };
+        if v.is_null() {
+            return None;
+        }
+        Some(Named { role, name: words::clip(v.get("n").str(), 80), secret: sub == "AXSecureTextField" })
+    }
+}
+
+/// Where the person's Mac is right now.
+pub struct Here {
+    pub app: String,
+    pub bundle: String,
+    pub window: String,
+    /// macOS has locked the keyboard for a password.
+    pub locked: bool,
+    /// The control that takes the keys.
+    pub focus: Option<Named>,
+    /// The control under the point that the step goes to.
+    pub hit: Option<Named>,
+}
+
+impl Here {
+    pub fn read(v: &Value) -> Here {
+        Here {
+            app: words::clip(v.get("app").str(), 60),
+            bundle: String::from(v.get("bundle").str()),
+            window: words::clip(v.get("window").str(), 120),
+            locked: v.get("locked").is_true(),
+            focus: Named::read(v.get("focus")),
+            hit: Named::read(v.get("hit")),
+        }
+    }
+}
+
+pub struct Weight {
+    pub risk: u64,
+    /// The question for the person, when there is one to ask.
+    pub question: String,
+    pub detail: String,
+}
+
+const TERMINALS: &[&str] = &[
+    "com.apple.Terminal",
+    "com.googlecode.iterm2",
+    "com.mitchellh.ghostty",
+    "dev.warp.Warp-Stable",
+    "net.kovidgoyal.kitty",
+    "org.alacritty",
+    "com.github.wez.wezterm",
+    "co.zeit.hyper",
+    "com.apple.ScriptEditor2",
+];
+
+const TALK: &[&str] = &[
+    "slack", "discord", "messages", "mail", "gmail", "outlook", "whatsapp", "telegram", "signal", "teams", "wechat", "weixin",
+    "messenger", "instagram", "linkedin", "superhuman", "spark", "line", "feishu", "lark", "dingtalk", "kakaotalk", "thunderbird",
+];
+
+const TALK_FIELDS: &[&str] = &["message", "reply", "comment", "chat", "tweet", "post text", "nachricht", "mensaje", "消息", "メッセージ", "메시지"];
+
+/// Windows in which macOS asks the person for a right. Fastdive never answers those.
+const SYSTEM_QUESTIONS: &[&str] = &[
+    "com.apple.UserNotificationCenter",
+    "com.apple.universalAccessAuthWarn",
+    "com.apple.accessibility.universalAccessAuthWarn",
+    "com.apple.SecurityAgent",
+    "com.apple.CoreServicesUIAgent",
+];
+
+const SEND: &[&str] = &[
+    "send", "publish", "post", "submit", "tweet", "reply all", "发送", "發送", "发布", "發布", "提交", "傳送", "送信", "投稿", "公開",
+    "senden", "veröffentlichen", "abschicken", "전송", "보내기", "게시", "enviar", "publicar", "envoyer", "publier", "soumettre",
+];
+const PAY: &[&str] = &[
+    "pay", "buy", "purchase", "checkout", "check out", "place order", "order now", "transfer", "subscribe", "renew", "donate",
+    "支付", "付款", "结算", "下单", "转账", "购买", "訂閱", "结账", "結帳", "轉帳", "購入", "支払", "決済", "送金", "注文確定",
+    "bezahlen", "kaufen", "überweisen", "kostenpflichtig", "결제", "구매", "송금", "주문", "pagar", "comprar", "transferir",
+    "payer", "acheter", "commander",
+];
+const DELETE: &[&str] = &[
+    "delete", "remove", "erase", "wipe", "trash", "empty bin", "move to bin", "uninstall", "destroy", "discard", "don't save", "don’t save",
+    "revert", "reset", "删除", "清空", "销毁", "卸载", "移除", "刪除", "銷毀", "削除", "消去", "アンインストール", "löschen", "entfernen",
+    "deinstallieren", "삭제", "제거", "지우기", "eliminar", "borrar", "desinstalar", "supprimer", "effacer", "désinstaller",
+];
+const RUN: &[&str] = &["install", "run script", "execute", "sign out", "log out", "shut down", "restart", "安装", "安裝", "インストール", "설치", "installieren", "instalar", "installer"];
+
+impl Weight {
+    fn plain(risk: u64) -> Weight {
+        Weight { risk, question: String::new(), detail: String::new() }
+    }
+
+    fn grave(question: &str, detail: &str) -> Weight {
+        Weight { risk: GRAVE, question: String::from(question), detail: words::clip(detail, 220) }
+    }
+}
+
+/// Why this step never runs, if so.
+pub fn refuse(step: &Step, here: &Here) -> Option<&'static str> {
+    if matches!(step.verb, Verb::OpenApp | Verb::OpenUrl | Verb::Wait) {
+        return None;
+    }
+    if screen::is_private(&here.bundle) {
+        return Some("this app is private, so only the user works in it");
+    }
+    if SYSTEM_QUESTIONS.iter().any(|b| *b == here.bundle.as_str()) {
+        return Some("macOS is asking the user for a right, and only the user can answer");
+    }
+    if step.verb == Verb::Type {
+        // With a place, the step clicks there first, so that is the field that counts.
+        let field = if step.has_place() { &here.hit } else { &here.focus };
+        let secret = match field {
+            Some(f) => f.secret,
+            None => false,
+        };
+        if secret || here.locked {
+            return Some("this is a password, and only the user types those");
+        }
+    }
+    None
+}
+
+/// What the step could cost. `listed` is the control that Claude read in the list, `to` the
+/// name of the place that a drag ends on, and `typed` the text typed since the last Return.
+pub fn weigh(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Weight {
+    let w = rules(step, listed, to, here, typed);
+    if step.risky && w.risk < GRAVE {
+        let what = if listed.name.is_empty() { &step.text } else { &listed.name };
+        return Weight::grave("This may be hard to undo. Go ahead?", what);
+    }
+    w
+}
+
+fn rules(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Weight {
+    let terminal = is_terminal(here);
+    match step.verb {
+        Verb::Hover | Verb::Scroll | Verb::Wait => Weight::plain(LOOK),
+        Verb::OpenApp | Verb::OpenUrl => Weight::plain(WORK),
+        Verb::Type => {
+            let sends = step.text.contains('\n');
+            let all = format!("{}{}", typed, step.text);
+            if terminal && sends {
+                Weight::grave("Run this in the terminal?", &all)
+            } else if sends && talks(here, if step.has_place() { &here.hit } else { &here.focus }) {
+                Weight::grave("Send this?", &all)
+            } else {
+                Weight::plain(WORK)
+            }
+        }
+        Verb::Key => match Keys::read(&step.text) {
+            Some(k) => key(&k, here, terminal, typed),
+            None => Weight::plain(WORK),
+        },
+        Verb::Choose => named(&step.text, &step.text),
+        Verb::Menu => named(last_part(&step.text), &step.text),
+        Verb::Drag if words::has_any(&to.to_lowercase(), &["trash", "bin"]) => Weight::grave("Move this to the Bin?", &listed.name),
+        Verb::Drag => Weight::plain(WORK),
+        _ => press(listed, here),
+    }
+}
+
+/// A click. The name in the list and the name under the pointer both count, because the
+/// window may have moved in between.
+fn press(listed: &Named, here: &Here) -> Weight {
+    if let Some(hit) = &here.hit {
+        let w = control(hit);
+        if w.risk == GRAVE {
+            return w;
+        }
+    }
+    control(listed)
+}
+
+/// The name of a field, a row or a checkbox says what it holds, not what a click does.
+fn control(c: &Named) -> Weight {
+    if matches!(c.role, "field" | "row" | "slider" | "checkbox" | "option" | "tab") { Weight::plain(WORK) } else { named(&c.name, &c.name) }
+}
+
+fn key(k: &Keys, here: &Here, terminal: bool, typed: &str) -> Weight {
+    match k.key.as_str() {
+        "return" if terminal => Weight::grave("Run this in the terminal?", typed),
+        "return" if talks(here, &here.focus) => Weight::grave("Send this?", typed),
+        "delete" if k.cmd && here.bundle.as_str() == "com.apple.finder" => Weight::grave("Move this to the Bin?", &here.window),
+        "q" | "w" if k.cmd && terminal => Weight::grave("Close the terminal? What runs in it will stop.", &here.window),
+        "c" | "d" if k.ctrl && terminal => Weight::grave("Stop what runs in the terminal?", &here.window),
+        _ => Weight::plain(WORK),
+    }
+}
+
+/// A control's name says what it does. A long name is a title or a sentence, not a command.
+fn named(name: &str, detail: &str) -> Weight {
+    let lower = name.to_lowercase();
+    if words::count(&lower) > 4 {
+        return Weight::plain(WORK);
+    }
+    if words::has_any(&lower, PAY) {
+        Weight::grave("Pay or order?", detail)
+    } else if words::has_any(&lower, DELETE) {
+        Weight::grave("Delete this, or lose the changes?", detail)
+    } else if words::has_any(&lower, SEND) {
+        Weight::grave("Send this?", detail)
+    } else if words::has_any(&lower, RUN) {
+        Weight::grave("Go ahead with this?", detail)
+    } else {
+        Weight::plain(WORK)
+    }
+}
+
+fn is_terminal(here: &Here) -> bool {
+    let built_in = match &here.focus {
+        Some(f) => words::has(&f.name.to_lowercase(), "terminal"),
+        None => false,
+    };
+    built_in || TERMINALS.iter().any(|b| *b == here.bundle.as_str())
+}
+
+/// Whether Return in `field` would send something to somebody.
+fn talks(here: &Here, field: &Option<Named>) -> bool {
+    let name = match field {
+        Some(f) if !matches!(f.role, "field" | "") => return false,
+        Some(f) => f.name.to_lowercase(),
+        None => String::new(),
+    };
+    if words::has_any(&name, &["search", "address", "find"]) {
+        return false;
+    }
+    let place = format!("{} {}", here.app, here.window).to_lowercase();
+    words::has_any(&place, TALK) || words::has_any(&name, TALK_FIELDS)
+}
+
+fn last_part(path: &str) -> &str {
+    match path.rsplit('>').next() {
+        Some(p) => p.trim(),
+        None => path,
+    }
+}

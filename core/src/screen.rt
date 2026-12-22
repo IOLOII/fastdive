@@ -1,0 +1,285 @@
+//! What is on the screen: the front window's controls, named and numbered for Claude.
+use crate::json::Value;
+use crate::kernel;
+use crate::words;
+
+/// Most controls and most pieces of text in one list. A longer list is slower to read than
+/// the picture that comes with it.
+const CONTROLS: usize = 170;
+const TEXTS: usize = 50;
+
+/// Apps whose windows are never read and never sent.
+pub const PRIVATE: &[&str] = &[
+    "com.1password.1password",
+    "com.agilebits.onepassword7",
+    "com.apple.Passwords",
+    "com.apple.keychainaccess",
+    "com.bitwarden.desktop",
+    "com.dashlane.dashlanephonefinal",
+    "com.lastpass.LastPass",
+    "in.sinew.Enpass-Desktop",
+    "me.proton.pass.electron",
+    "org.keepassxc.keepassxc",
+    "com.apple.SecurityAgent",
+    "com.apple.LocalAuthentication.UIAgent",
+];
+
+#[derive(Clone)]
+pub struct Thing {
+    /// Its number for Claude. A control keeps it from one list to the next.
+    pub id: u64,
+    pub role: &'static str,
+    pub name: String,
+    pub value: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// The control's place in the list that the app keeps.
+    pub node: u64,
+    pub enabled: bool,
+    pub focused: bool,
+    pub secret: bool,
+}
+
+pub struct Screen {
+    pub app: String,
+    pub bundle: String,
+    pub window: String,
+    pub w: f64,
+    pub h: f64,
+    /// Picture pixels for each point of the screen.
+    pub scale: f64,
+    pub things: Vec<Thing>,
+    /// A web page is still loading.
+    pub busy: bool,
+    /// macOS has locked the keyboard for a password.
+    pub locked: bool,
+}
+
+impl Screen {
+    pub fn read(v: &Value) -> Screen {
+        let w = side(v.get("w"));
+        let picture = side(v.get("pw"));
+        let mut s = Screen {
+            app: words::clip(v.get("app").str(), 60),
+            bundle: String::from(v.get("bundle").str()),
+            window: words::clip(v.get("window").str(), 120),
+            w,
+            h: side(v.get("h")),
+            scale: if w > 0.0 && picture > 0.0 { picture / w } else { 1.0 },
+            things: Vec::new(),
+            busy: v.get("busy").is_true(),
+            locked: v.get("locked").is_true(),
+        };
+        if s.is_private() {
+            s.window = String::new();
+            return s;
+        }
+        let mut texts = 0;
+        for (i, node) in v.get("nodes").list().iter().enumerate() {
+            let mut thing = match s.thing(node, i as u64) {
+                Some(t) => t,
+                None => continue,
+            };
+            if thing.id == 0 {
+                thing.id = s.things.len() as u64 + 1;
+            }
+            if thing.role == "text" {
+                texts += 1;
+                if texts > TEXTS {
+                    continue;
+                }
+            }
+            if s.things.len() < CONTROLS + TEXTS && !s.repeats(&thing) {
+                s.things.push(thing);
+            }
+        }
+        s
+    }
+
+    pub fn is_private(&self) -> bool {
+        is_private(&self.bundle)
+    }
+
+    fn thing(&self, v: &Value, node: u64) -> Option<Thing> {
+        let role = role(v.get("r").str(), v.get("s").str())?;
+        let (x, y) = (v.get("x").num()?, v.get("y").num()?);
+        let (w, h) = (side(v.get("w")), side(v.get("h")));
+        let seen = w >= 3.0 && h >= 3.0 && x < self.w && y < self.h && x + w > 0.0 && y + h > 0.0;
+        let secret = v.get("s").str() == "AXSecureTextField";
+        let name = words::clip(v.get("n").str(), if role == "text" { 100 } else { 70 });
+        if !seen || (name.is_empty() && !matches!(role, "button" | "field" | "checkbox" | "pop-up" | "slider")) {
+            return None;
+        }
+        Some(Thing {
+            id: v.get("i").uint().unwrap_or(0),
+            role,
+            name,
+            value: if secret { String::new() } else { words::clip(v.get("v").str(), 60) },
+            x,
+            y,
+            w,
+            h,
+            node,
+            enabled: !matches!(v.get("e"), Value::Bool(false)),
+            focused: v.get("f").is_true(),
+            secret,
+        })
+    }
+
+    /// A label inside a button says the same as the button.
+    fn repeats(&self, t: &Thing) -> bool {
+        self.things.iter().rev().take(4).any(|p| {
+            p.name == t.name
+                && t.x >= p.x - 1.0
+                && t.y >= p.y - 1.0
+                && t.x + t.w <= p.x + p.w + 1.0
+                && t.y + t.h <= p.y + p.h + 1.0
+        })
+    }
+
+    pub fn find(&self, id: u64) -> Option<&Thing> {
+        self.things.iter().find(|t| t.id == id)
+    }
+
+    /// The smallest control under a point of the screen.
+    pub fn under(&self, x: f64, y: f64) -> Option<&Thing> {
+        let mut best: Option<&Thing> = None;
+        for t in self.things.iter() {
+            if x < t.x || y < t.y || x > t.x + t.w || y > t.y + t.h {
+                continue;
+            }
+            let smaller = match best {
+                Some(b) => t.w * t.h <= b.w * b.h,
+                None => true,
+            };
+            if smaller {
+                best = Some(t);
+            }
+        }
+        best
+    }
+
+    /// A point of the picture as a point on the screen, never outside it.
+    pub fn point(&self, x: f64, y: f64) -> (f64, f64) {
+        self.inside(x / self.scale, y / self.scale)
+    }
+
+    pub fn inside(&self, x: f64, y: f64) -> (f64, f64) {
+        (onto(x, self.w), onto(y, self.h))
+    }
+
+    /// The middle of the part of `t` that can be seen.
+    pub fn middle(&self, t: &Thing) -> (f64, f64) {
+        let left = larger(t.x, 0.0);
+        let top = larger(t.y, 0.0);
+        let right = smaller(t.x + t.w, self.w);
+        let bottom = smaller(t.y + t.h, self.h);
+        self.inside((left + right) / 2.0, (top + bottom) / 2.0)
+    }
+
+    /// The list that Claude reads. Places are in pixels of the picture.
+    pub fn describe(&self) -> String {
+        if self.is_private() {
+            return format!("{} is in front. It is private, so there is no picture and no list. Do nothing in it.", self.app);
+        }
+        let mut out = format!("App: {}. Window: \"{}\".", self.app, self.window);
+        if self.busy {
+            out.push_str(" The page is still loading.");
+        }
+        if self.locked {
+            out.push_str(" The keyboard is locked for a password. Only the user can type it.");
+        }
+        if self.things.is_empty() {
+            out.push_str("\nThis window has no list. Use x and y from the picture.");
+        }
+        for t in self.things.iter() {
+            let (x, y) = self.middle(t);
+            out.push_str(&format!("\n{} {}", t.id, t.role));
+            if !t.name.is_empty() {
+                out.push_str(&format!(" \"{}\"", t.name));
+            }
+            if !t.value.is_empty() && t.value != t.name {
+                out.push_str(&format!(" = \"{}\"", t.value));
+            }
+            if t.secret {
+                out.push_str(" password, only the user fills this");
+            }
+            if t.focused {
+                out.push_str(" focused");
+            }
+            if !t.enabled {
+                out.push_str(" off");
+            }
+            out.push_str(&format!(" {},{}", (x * self.scale) as u64, (y * self.scale) as u64));
+        }
+        out
+    }
+
+    /// A number that changes when the window does.
+    pub fn print(&self) -> u64 {
+        let mut h: u64 = 14695981039346656037;
+        let mut mix = |b: u64| h = (h ^ b).wrapping_mul(1099511628211);
+        for b in self.bundle.bytes().chain(self.window.bytes()) {
+            mix(b as u64);
+        }
+        for t in self.things.iter() {
+            for b in t.name.bytes().chain(t.value.bytes()) {
+                mix(b as u64);
+            }
+            mix(larger(t.x, 0.0) as u64);
+            mix(larger(t.y, 0.0) as u64);
+            mix(t.focused as u64 * 2 + t.enabled as u64);
+        }
+        h
+    }
+}
+
+pub fn is_private(bundle: &str) -> bool {
+    PRIVATE.iter().any(|b| *b == bundle)
+}
+
+fn onto(v: f64, size: f64) -> f64 {
+    let at = if v > 0.0 { v as u64 } else { 0 };
+    let limit = if size > 0.0 { size as u64 } else { 0 };
+    kernel::onto(at, limit) as f64
+}
+
+fn side(v: &Value) -> f64 {
+    match v.num() {
+        Some(n) if n > 0.0 && n < 100000.0 => n,
+        _ => 0.0,
+    }
+}
+
+fn larger(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
+fn smaller(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+/// What a control is called in the list. `None` is a control that nobody uses directly.
+pub fn role(role: &str, sub: &str) -> Option<&'static str> {
+    Some(match (role, sub) {
+        (_, "AXTabButton") => "tab",
+        (_, "AXSearchField") => "field",
+        (_, "AXSwitch") | ("AXCheckBox", _) => "checkbox",
+        ("AXButton", _) => "button",
+        ("AXMenuButton", _) | ("AXPopUpButton", _) => "pop-up",
+        ("AXRadioButton", _) => "option",
+        ("AXTextField", _) | ("AXTextArea", _) | ("AXComboBox", _) => "field",
+        ("AXLink", _) => "link",
+        ("AXSlider", _) | ("AXIncrementor", _) => "slider",
+        ("AXMenuBarItem", _) => "menu",
+        ("AXMenuItem", _) => "item",
+        ("AXDisclosureTriangle", _) => "triangle",
+        ("AXRow", _) | ("AXCell", _) => "row",
+        ("AXImage", _) => "image",
+        ("AXStaticText", _) | ("AXHeading", _) => "text",
+        ("AXDockItem", _) => "dock",
+        _ => return None,
+    })
+}

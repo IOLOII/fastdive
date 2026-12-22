@@ -1,0 +1,19 @@
+[package]
+name = "fastdive-core"
+version = "1.0.0"
+edition = "2021"
+description = "Fastdive's engine, written in Rattle."
+license = "Apache-2.0"
+publish = false
+build = "portable/build.rs"
+
+[lib]
+name = "fastdive_core"
+path = "portable/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+overflow-checks = true
+panic = "abort"
+lto = true
+codegen-units = 1

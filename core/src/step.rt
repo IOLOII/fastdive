@@ -1,0 +1,236 @@
+//! One thing to do on the Mac, as Claude asks for it.
+use crate::json::Value;
+use crate::words;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Verb {
+    Click,
+    DoubleClick,
+    RightClick,
+    Hover,
+    /// Picks an item of a pop-up by its name.
+    Choose,
+    Drag,
+    Type,
+    Key,
+    Scroll,
+    Menu,
+    OpenApp,
+    OpenUrl,
+    Wait,
+}
+
+const VERBS: &[(&str, Verb)] = &[
+    ("click", Verb::Click),
+    ("double_click", Verb::DoubleClick),
+    ("right_click", Verb::RightClick),
+    ("hover", Verb::Hover),
+    ("choose", Verb::Choose),
+    ("drag", Verb::Drag),
+    ("type", Verb::Type),
+    ("key", Verb::Key),
+    ("scroll", Verb::Scroll),
+    ("menu", Verb::Menu),
+    ("open_app", Verb::OpenApp),
+    ("open_url", Verb::OpenUrl),
+    ("wait", Verb::Wait),
+];
+
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub verb: Verb,
+    pub id: Option<u64>,
+    pub at: Option<(f64, f64)>,
+    pub to_id: Option<u64>,
+    pub to: Option<(f64, f64)>,
+    pub text: String,
+    pub amount: f64,
+    pub replace: bool,
+    /// Claude itself says that this step cannot be taken back.
+    pub risky: bool,
+}
+
+impl Step {
+    pub fn read(v: &Value) -> Result<Step, String> {
+        let name = v.get("do").str();
+        let verb = match VERBS.iter().find(|(n, _)| *n == name) {
+            Some((_, verb)) => *verb,
+            None => return Err(format!("there is no step called \"{}\"", words::clip(name, 30))),
+        };
+        let step = Step {
+            verb,
+            id: v.get("id").uint(),
+            at: pair(v.get("x"), v.get("y")),
+            to_id: v.get("to_id").uint(),
+            to: pair(v.get("to_x"), v.get("to_y")),
+            text: String::from(v.get("text").str()),
+            amount: v.get("amount").num().unwrap_or(0.0),
+            replace: v.get("replace").is_true(),
+            risky: v.get("risky").is_true(),
+        };
+        step.check()?;
+        Ok(step)
+    }
+
+    pub fn new(verb: Verb, text: &str) -> Step {
+        Step {
+            verb,
+            id: None,
+            at: None,
+            to_id: None,
+            to: None,
+            text: String::from(text),
+            amount: 0.0,
+            replace: false,
+            risky: false,
+        }
+    }
+
+    pub fn has_place(&self) -> bool {
+        self.id.is_some() || self.at.is_some()
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let needs_place = matches!(self.verb, Verb::Click | Verb::DoubleClick | Verb::RightClick | Verb::Hover | Verb::Drag | Verb::Choose);
+        if needs_place && !self.has_place() {
+            return Err(String::from("a click needs an id, or x and y"));
+        }
+        if self.verb == Verb::Drag && self.to_id.is_none() && self.to.is_none() {
+            return Err(String::from("a drag needs to_id, or to_x and to_y"));
+        }
+        let needs_text = matches!(self.verb, Verb::Type | Verb::Key | Verb::Choose | Verb::Menu | Verb::OpenApp | Verb::OpenUrl);
+        if needs_text && self.text.is_empty() {
+            return Err(String::from("this step needs text"));
+        }
+        match self.verb {
+            Verb::Key if Keys::read(&self.text).is_none() => Err(format!("\"{}\" is not a key", words::clip(&self.text, 30))),
+            Verb::OpenUrl if address(&self.text).is_none() => Err(String::from("only http and https addresses open")),
+            Verb::OpenApp if self.text.contains('/') || self.text.len() > 80 => {
+                Err(String::from("open_app takes the name of an app, not a path"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn pair(x: &Value, y: &Value) -> Option<(f64, f64)> {
+    Some((x.num()?, y.num()?))
+}
+
+/// A web address that may be opened, with its scheme.
+pub fn address(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.is_empty() || t.len() > 2000 || t.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\\' | '<' | '>')) {
+        return None;
+    }
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return Some(String::from(t));
+    }
+    let host = match lower.split('/').next() {
+        Some(h) => h,
+        None => return None,
+    };
+    let ending = match host.rsplit('.').next() {
+        Some(e) => e,
+        None => return None,
+    };
+    let plain = host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    let named = host.contains('.') && !host.starts_with('.') && ending.len() >= 2 && ending.chars().all(|c| c.is_ascii_alphabetic());
+    if plain && named { Some(format!("https://{}", t)) } else { None }
+}
+
+/// A key with the keys held down around it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Keys {
+    pub cmd: bool,
+    pub ctrl: bool,
+    pub opt: bool,
+    pub shift: bool,
+    pub key: String,
+}
+
+const NAMED: &[(&str, &str)] = &[
+    ("return", "return"),
+    ("enter", "return"),
+    ("tab", "tab"),
+    ("space", "space"),
+    ("delete", "delete"),
+    ("backspace", "delete"),
+    ("forward_delete", "forward_delete"),
+    ("escape", "escape"),
+    ("esc", "escape"),
+    ("up", "up"),
+    ("down", "down"),
+    ("left", "left"),
+    ("right", "right"),
+    ("home", "home"),
+    ("end", "end"),
+    ("page_up", "page_up"),
+    ("pageup", "page_up"),
+    ("page_down", "page_down"),
+    ("pagedown", "page_down"),
+    ("plus", "+"),
+    ("minus", "-"),
+    ("comma", ","),
+    ("period", "."),
+    ("slash", "/"),
+];
+
+impl Keys {
+    pub fn read(text: &str) -> Option<Keys> {
+        let mut k = Keys { cmd: false, ctrl: false, opt: false, shift: false, key: String::new() };
+        let lower = text.trim().to_lowercase();
+        for part in lower.split('+') {
+            match part.trim() {
+                "cmd" | "command" | "meta" | "super" | "⌘" => k.cmd = true,
+                "ctrl" | "control" | "⌃" => k.ctrl = true,
+                "opt" | "option" | "alt" | "⌥" => k.opt = true,
+                "shift" | "⇧" => k.shift = true,
+                "" => {}
+                name if k.key.is_empty() => k.key = key_name(name)?,
+                _ => return None,
+            }
+        }
+        if k.key.is_empty() && lower.ends_with('+') {
+            k.key = String::from("+");
+        }
+        if k.key.is_empty() { None } else { Some(k) }
+    }
+
+    /// As the Mac's menus show it.
+    pub fn show(&self) -> String {
+        let mut out = String::new();
+        for (held, sign) in [(self.ctrl, '⌃'), (self.opt, '⌥'), (self.shift, '⇧'), (self.cmd, '⌘')].iter() {
+            if *held {
+                out.push(*sign);
+            }
+        }
+        match self.key.as_str() {
+            "return" => out.push('↩'),
+            "tab" => out.push('⇥'),
+            "delete" => out.push('⌫'),
+            "up" => out.push('↑'),
+            "down" => out.push('↓'),
+            "left" => out.push('←'),
+            "right" => out.push('→'),
+            "escape" => out.push_str("esc"),
+            k => out.push_str(&k.to_uppercase()),
+        }
+        out
+    }
+}
+
+fn key_name(name: &str) -> Option<String> {
+    if let Some((_, key)) = NAMED.iter().find(|(n, _)| *n == name) {
+        return Some(String::from(*key));
+    }
+    let is_function = match name.strip_prefix('f') {
+        Some(digits) => match digits.parse::<u32>() {
+            Ok(n) => n >= 1 && n <= 19,
+            Err(_) => false,
+        },
+        None => false,
+    };
+    if is_function || name.chars().count() == 1 { Some(String::from(name)) } else { None }
+}

@@ -1,0 +1,79 @@
+# Fastdive
+
+Talk to your Mac and watch it work. Fastdive is a small companion for macOS: a white ball with two eyes. It listens, looks at your screen and does what you said, through the [Claude Code](https://code.claude.com/docs) that you already have.
+
+**[Download for Mac](https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg)** · [fastdive.velofy.co](https://fastdive.velofy.co)
+
+It is an open source answer to OpenAI's Skydive, for people who use Claude.
+
+## Use it
+
+1. Drag Fastdive to Applications and open it. Apple has not notarised it, so macOS blocks the first start: open System Settings, then Privacy & Security, and choose Open Anyway.
+2. Fastdive finds your Claude Code and connects. If you do not have it, the setup window helps you install it and sign in.
+3. Allow the microphone, Accessibility and Screen Recording.
+4. Press **Control-Option-D** and talk. When you stop, it starts. You can also hold the keys while you talk.
+
+Say "show me how to…" and it points at the next thing to press, and leaves the pressing to you. Say "stop", press Escape, click, type or grab the mouse, and it lets go.
+
+It needs macOS 26 or later on Apple silicon.
+
+## What it will not do without you
+
+- It asks before it sends, posts, pays, orders, deletes or discards, and before Return in a chat or a terminal. Only a click says yes.
+- It never types into a password field and never answers a permission question of macOS.
+- It leaves password managers out of the picture and out of the list.
+- **Ask Before Every Action**, in the menu, makes it ask before everything.
+
+No list of rules is complete. Watch it work, as you would watch a new colleague.
+
+## Where things go
+
+- Your voice becomes text on the Mac itself, with Apple's speech model. The sound goes nowhere. Siri and Dictation can stay off.
+- A picture of the screen, the names of the controls in the front window and your words go to Claude through your own Claude Code: when you ask, and after its steps. This counts toward your Claude plan.
+- Velofy gets nothing. Fastdive writes no pictures, words or history to disk, and Claude Code runs with its session files off. After ten quiet minutes the session ends.
+
+## How it works
+
+```
+you speak ─► Voice ─► engine ─► claude (one warm session, Sonnet 5.6)
+                        ▲  │            │
+             Eyes ──────┘  └─► Hands ◄──┘ steps, while they are still being written
+```
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to Claude Code, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
+| Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
+| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), and the Claude Code session. |
+| App | `Sources/Fastdive` | Menu bar, mascot, voice, setup. |
+| Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
+
+It is fast because nothing waits for its turn. Claude Code is already running when you speak. The list and the picture of the screen go with your words, so Claude's first answer is a step and not a look around. Each step runs as soon as it is complete, while Claude still writes the next one.
+
+### The proof
+
+Rattle's compiler proves that the engine is memory safe, and that these always hold:
+
+- nothing runs after Stop, and nothing left over from an earlier request runs
+- a step above the allowed risk runs only after a yes
+- the pointer never leaves the screen
+- a glide of the pointer never takes longer than 180 ms
+
+Rattle is a research preview and builds only for x86-64 Linux. The Mac app compiles the same files with Rust, and `core/portable/build.rs` takes the contracts out for it. The proof does not cover that build, the C interface, the Swift parts, or whether the risk rules in `core/src/guard.rt` name every risky button.
+
+## Build it
+
+You need macOS 26, the Command Line Tools and Rust.
+
+```sh
+scripts/build-app.sh          # dist/Fastdive.app and dist/Fastdive-mac.dmg
+cd core && cargo test         # the engine's checks: whole requests, played from both sides
+tools/rattle.sh check         # the same engine, compiled by Rattle in a container
+tools/rattle.sh prove         # with the proofs
+```
+
+## Thanks
+
+Fastdive began as a rewrite of [Dive Makeup](https://github.com/web-casa/divemakeup) by web-casa, a cross-platform companion in Go. The code here is new, and it keeps lessons from there: the risky words in eight languages, the care around password fields, and how to type and click on a Mac without surprises. See [NOTICE](NOTICE).
+
+Apache License 2.0. Not affiliated with Anthropic, OpenAI or Apple.

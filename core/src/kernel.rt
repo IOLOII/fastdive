@@ -1,0 +1,47 @@
+//! The promises. Every step Fastdive takes on the Mac goes through these functions, and the
+//! Rattle compiler proves what their contracts say.
+
+/// Whether a step may still run. `asked` is the request it belongs to, `now` the current one.
+///
+/// Proved: nothing runs after Stop, and nothing left over from an earlier request runs.
+#[total]
+pub fn live(asked: u64, now: u64, stopped: bool) -> bool
+    ensures { (result ≡ true) → ((asked ≡ now) × (stopped ≡ false)) }
+{
+    if stopped { false } else { asked == now }
+}
+
+/// Whether a step may run without a question. `allowed` is the most risk the mode accepts.
+///
+/// Proved: a step above that risk runs only after the person said yes.
+#[total]
+pub fn permit(risk: u64, allowed: u64, yes: bool) -> bool
+    ensures { (result ≡ true) → ((risk ≤ allowed) ⊎ (yes ≡ true)) }
+{
+    if yes { true } else { risk <= allowed }
+}
+
+/// Brings one coordinate onto a screen that is `size` points long.
+///
+/// Proved: the pointer never leaves the screen.
+#[total]
+pub fn onto(at: u64, size: u64) -> u64
+    ensures { (size ≡ 0) ⊎ (result < size) }
+{
+    if at < size {
+        at
+    } else {
+        if size > 0 { size - 1 } else { 0 }
+    }
+}
+
+/// How long the pointer glides, in milliseconds, for a distance in points.
+///
+/// Proved: never longer than 180 ms, however far the target is.
+#[total]
+pub fn glide(distance: u64) -> u64
+    ensures { result ≤ 180 }
+{
+    let extra = distance / 8;
+    if extra < 120 { 60 + extra } else { 180 }
+}

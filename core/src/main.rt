@@ -1,0 +1,34 @@
+#![dialect(Rust)]
+//! Fastdive's engine: what it says to Claude Code, what it lets happen on the Mac, and how
+//! its mascot looks while it works.
+//!
+//! Every file in this folder is read by two compilers. The Rattle compiler proves it memory
+//! safe, proves the contracts in `kernel.rt`, and builds this program, which runs the checks.
+//! Cargo builds the same files for the Mac app through `portable/lib.rs`.
+
+mod base64;
+mod checks;
+mod engine;
+mod face;
+mod guard;
+mod json;
+mod kernel;
+mod motion;
+mod prompt;
+mod quick;
+mod screen;
+mod step;
+mod wire;
+mod words;
+
+fn main() {
+    let failed = checks::run();
+    for name in failed.iter() {
+        println!("failed: {}", name);
+    }
+    if failed.is_empty() {
+        println!("ok: every check passed");
+    } else {
+        std::process::exit(1);
+    }
+}

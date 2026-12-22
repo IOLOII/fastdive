@@ -1,0 +1,270 @@
+//! The language of a Claude Code session: one JSON object on each line, both ways.
+//!
+//! Fastdive's tools live in this process. Claude Code asks for them over the same pipe, as
+//! MCP messages inside control requests, so there is no server and no port.
+use crate::base64;
+use crate::json::{self, Value};
+
+/// What a line from Claude Code means to Fastdive.
+pub enum Said {
+    /// The session is up.
+    Ready,
+    /// A new message begins. The number is how much of the session Claude reads for it.
+    Begins { reads: u64 },
+    /// A piece of text for the person.
+    Text(String),
+    /// Claude starts to write a tool call.
+    ToolBegins { tool: String, name: String },
+    /// A piece of that call's input.
+    ToolGrows(String),
+    /// The call is complete, and Claude Code waits for its result.
+    Call { reply: Reply, tool: String, name: String, input: Value },
+    /// Another MCP message, with the answer it gets.
+    Answer(String),
+    /// The turn is over.
+    Ends { ok: bool, text: String },
+    Nothing,
+}
+
+/// Where the result of a tool call goes.
+#[derive(Clone)]
+pub struct Reply {
+    request: String,
+    id: Value,
+}
+
+pub fn read(line: &str) -> Said {
+    // Claude Code repeats every message it was sent, with its pictures. They are not news.
+    if line.starts_with("{\"type\":\"user\"") {
+        return Said::Nothing;
+    }
+    let v = match json::parse(line) {
+        Some(v) => v,
+        None => return Said::Nothing,
+    };
+    match v.get("type").str() {
+        "control_response" => {
+            let r = v.get("response");
+            if r.get("request_id").str() == START && r.get("subtype").str() == "success" { Said::Ready } else { Said::Nothing }
+        }
+        "control_request" => request(&v),
+        "stream_event" if v.get("parent_tool_use_id").is_null() => event(v.get("event")),
+        "result" => {
+            let ok = v.get("subtype").str() == "success" && !v.get("is_error").is_true();
+            Said::Ends { ok, text: String::from(v.get("result").str()) }
+        }
+        _ => Said::Nothing,
+    }
+}
+
+fn event(e: &Value) -> Said {
+    match e.get("type").str() {
+        "message_start" => {
+            let u = e.get("message").get("usage");
+            let part = |name: &str| u.get(name).uint().unwrap_or(0);
+            Said::Begins { reads: part("input_tokens") + part("cache_read_input_tokens") + part("cache_creation_input_tokens") }
+        }
+        "content_block_start" => {
+            let b = e.get("content_block");
+            if b.get("type").str() == "tool_use" {
+                Said::ToolBegins { tool: String::from(b.get("id").str()), name: short(b.get("name").str()) }
+            } else {
+                Said::Nothing
+            }
+        }
+        "content_block_delta" => {
+            let d = e.get("delta");
+            match d.get("type").str() {
+                "text_delta" => Said::Text(String::from(d.get("text").str())),
+                "input_json_delta" => Said::ToolGrows(String::from(d.get("partial_json").str())),
+                _ => Said::Nothing,
+            }
+        }
+        _ => Said::Nothing,
+    }
+}
+
+fn request(v: &Value) -> Said {
+    let id = v.get("request_id").str();
+    let r = v.get("request");
+    if r.get("subtype").str() != "mcp_message" {
+        return Said::Answer(refusal(id, "Fastdive does not do this"));
+    }
+    let m = r.get("message");
+    let reply = Reply { request: String::from(id), id: m.get("id").clone() };
+    let p = m.get("params");
+    match m.get("method").str() {
+        "tools/call" => Said::Call {
+            reply,
+            tool: String::from(p.get("_meta").get("claudecode/toolUseId").str()),
+            name: short(p.get("name").str()),
+            input: p.get("arguments").clone(),
+        },
+        "initialize" => {
+            let version = match p.get("protocolVersion").str() {
+                "" => "2025-06-18",
+                v => v,
+            };
+            Said::Answer(respond(&reply, json::object()
+                .text("protocolVersion", version)
+                .with("capabilities", json::object().with("tools", json::object().end()).end())
+                .with("serverInfo", json::object().text("name", "mac").text("version", "1.0.0").end())
+                .end()))
+        }
+        "tools/list" => Said::Answer(respond(&reply, json::object().with("tools", crate::prompt::tools()).end())),
+        _ => Said::Answer(respond(&reply, json::object().end())),
+    }
+}
+
+fn short(name: &str) -> String {
+    match name.strip_prefix("mcp__mac__") {
+        Some(rest) => String::from(rest),
+        None => String::from(name),
+    }
+}
+
+fn respond(to: &Reply, result: Value) -> String {
+    let mut message = json::object().text("jsonrpc", "2.0");
+    if !to.id.is_null() {
+        message = message.with("id", to.id.clone());
+    }
+    let inner = json::object().with("mcp_response", message.with("result", result).end()).end();
+    json::write(&json::object()
+        .text("type", "control_response")
+        .with("response", json::object()
+            .text("subtype", "success")
+            .text("request_id", &to.request)
+            .with("response", inner)
+            .end())
+        .end())
+}
+
+fn refusal(id: &str, why: &str) -> String {
+    json::write(&json::object()
+        .text("type", "control_response")
+        .with("response", json::object().text("subtype", "error").text("request_id", id).text("error", why).end())
+        .end())
+}
+
+const START: &str = "start";
+
+fn control(id: &str, subtype: &str) -> String {
+    json::write(&json::object()
+        .text("type", "control_request")
+        .text("request_id", id)
+        .with("request", json::object().text("subtype", subtype).end())
+        .end())
+}
+
+pub fn start() -> String {
+    control(START, "initialize")
+}
+
+pub fn interrupt(turn: u64) -> String {
+    control(&format!("stop{}", turn), "interrupt")
+}
+
+/// A request from the person, with the screen.
+pub fn ask(words: &str, picture: &[u8]) -> String {
+    let mut parts = Vec::new();
+    if !picture.is_empty() {
+        parts.push(json::object()
+            .text("type", "image")
+            .with("source", json::object()
+                .text("type", "base64")
+                .text("media_type", "image/jpeg")
+                .with("data", Value::Str(base64::encode(picture)))
+                .end())
+            .end());
+    }
+    parts.push(json::object().text("type", "text").text("text", words).end());
+    json::write(&json::object()
+        .text("type", "user")
+        .with("message", json::object().text("role", "user").with("content", Value::List(parts)).end())
+        .with("parent_tool_use_id", Value::Null)
+        .text("session_id", "default")
+        .end())
+}
+
+/// The result of a tool call: words, and the new screen if there is one.
+pub fn result(to: &Reply, words: &str, picture: &[u8], failed: bool) -> String {
+    let mut parts = Vec::new();
+    parts.push(json::object().text("type", "text").text("text", words).end());
+    if !picture.is_empty() {
+        parts.push(json::object()
+            .text("type", "image")
+            .with("data", Value::Str(base64::encode(picture)))
+            .text("mimeType", "image/jpeg")
+            .end());
+    }
+    respond(to, json::object().with("content", Value::List(parts)).with("isError", Value::Bool(failed)).end())
+}
+
+/// Cuts finished steps out of a tool call that Claude is still writing.
+pub struct Reader {
+    text: String,
+    /// How far the text has been read, in bytes.
+    at: usize,
+    inside: bool,
+}
+
+impl Reader {
+    pub fn new() -> Reader {
+        Reader { text: String::new(), at: 0, inside: false }
+    }
+
+    pub fn grow(&mut self, more: &str) {
+        self.text.push_str(more);
+    }
+
+    /// The next finished object of the `steps` list, if it is all there.
+    pub fn next(&mut self) -> Option<Value> {
+        let b = self.text.as_bytes();
+        if !self.inside {
+            // The list is the only one in the call, so its bracket is the first.
+            while self.at < b.len() && !self.inside {
+                self.inside = b[self.at] == b'[';
+                self.at += 1;
+            }
+        }
+        let mut start = self.at;
+        while start < b.len() && matches!(b[start], b' ' | b'\n' | b'\r' | b'\t' | b',') {
+            start += 1;
+        }
+        if start >= b.len() || b[start] != b'{' {
+            return None;
+        }
+        let mut depth: u32 = 0;
+        let mut quoted = false;
+        let mut i = start;
+        let mut one: Vec<u8> = Vec::new();
+        while i < b.len() {
+            let c = b[i];
+            one.push(c);
+            i += 1;
+            if quoted {
+                if c == b'\\' && i < b.len() {
+                    one.push(b[i]);
+                    i += 1;
+                } else if c == b'"' {
+                    quoted = false;
+                }
+                continue;
+            }
+            match c {
+                b'"' => quoted = true,
+                b'{' | b'[' => depth += 1,
+                b'}' | b']' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                self.at = i;
+                return match String::from_utf8(one) {
+                    Ok(s) => json::parse(&s),
+                    Err(_) => None,
+                };
+            }
+        }
+        None
+    }
+}

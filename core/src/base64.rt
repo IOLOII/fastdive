@@ -1,0 +1,35 @@
+//! Base64, for the picture of the screen.
+
+const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn encode(bytes: &[u8]) -> String {
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len() / 3 * 4 + 4);
+    let mut i = 0;
+    while i < bytes.len() {
+        let left = bytes.len() - i;
+        let word = (at(bytes, i) << 16) | (at(bytes, i + 1) << 8) | at(bytes, i + 2);
+        out.push(letter(word >> 18));
+        out.push(letter(word >> 12));
+        out.push(if left > 1 { letter(word >> 6) } else { b'=' });
+        out.push(if left > 2 { letter(word) } else { b'=' });
+        i += 3;
+    }
+    match String::from_utf8(out) {
+        Ok(s) => s,
+        Err(_) => String::new(),
+    }
+}
+
+fn at(bytes: &[u8], i: usize) -> u32 {
+    match bytes.get(i) {
+        Some(b) => *b as u32,
+        None => 0,
+    }
+}
+
+fn letter(six: u32) -> u8 {
+    match LETTERS.get((six & 63) as usize) {
+        Some(c) => *c,
+        None => b'=',
+    }
+}

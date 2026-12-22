@@ -1,0 +1,130 @@
+import AppKit
+import FastdiveKit
+import ServiceManagement
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+    private let dive = Dive()
+    private var stage: Stage!
+    private var status: NSStatusItem!
+    private lazy var setup = Setup(dive)
+    private var setupWindow: NSWindow?
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        stage = Stage(dive)
+        dive.onSetup = { [unowned self] in showSetup() }
+
+        // A new icon starts at the far left, where a full menu bar hides it. This one starts near the clock.
+        UserDefaults.standard.register(defaults: ["NSStatusItem Preferred Position Fastdive": 260])
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        status.autosaveName = "Fastdive"
+        let glyph = Bundle.main.image(forResource: "MenuBar")
+        glyph?.isTemplate = true
+        glyph?.size = NSSize(width: 18, height: 18)
+        status.button?.image = glyph ?? NSImage(systemSymbolName: "face.smiling", accessibilityDescription: nil)
+        status.button?.setAccessibilityLabel("Fastdive")
+        status.menu = NSMenu()
+        status.menu?.delegate = self
+
+        HotKey.register(down: { [unowned self] in dive.press() }, up: { [unowned self] in dive.release() })
+        dive.connect()
+        if !(Rights.hands && Rights.eyes && Voice.allowed) {
+            showSetup()
+        } else if !startedAtLogin {
+            dive.listen()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        dive.listen()
+        return false
+    }
+
+    private var startedAtLogin: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    // MARK: Setup
+
+    private func showSetup() {
+        if setupWindow == nil {
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "Fastdive"
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            w.isMovableByWindowBackground = true
+            w.isReleasedWhenClosed = false
+            w.delegate = self
+            w.contentViewController = NSHostingController(rootView: SetupView(dive: dive, setup: setup) { [unowned self, unowned w] in
+                w.close()
+                NSApp.hide(nil)
+                dive.listen()
+            })
+            w.setContentSize(w.contentViewController!.view.fittingSize)
+            w.center()
+            setupWindow = w
+        }
+        setup.open()
+        setupWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ note: Notification) { setup.close() }
+
+    // MARK: Menus
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let state = switch dive.link {
+        case .ready: dive.ready ? "Connected to Claude Code" : "Needs your permission"
+        case .checking, .starting: "Connecting to Claude Code…"
+        case .missing: "Claude Code is not installed"
+        case .signedOut: "Claude Code is signed out"
+        case .offline: "Claude Code does not start"
+        }
+        menu.addItem(withTitle: state, action: nil, keyEquivalent: "")
+        menu.addItem(.separator())
+        if dive.phase == .working { add(menu, "Stop", #selector(stop)) }
+        let ask = add(menu, "Talk to Fastdive", #selector(ask))
+        ask.keyEquivalent = "d"
+        ask.keyEquivalentModifierMask = [.control, .option]
+        add(menu, "Start Over", #selector(forget))
+        menu.addItem(.separator())
+        add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
+        add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
+        add(menu, "Open at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
+        add(menu, "Setup…", #selector(openSetup))
+        menu.addItem(.separator())
+        add(menu, "About Fastdive", #selector(about))
+        menu.addItem(withTitle: "Quit Fastdive", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    }
+
+    @discardableResult
+    private func add(_ menu: NSMenu, _ title: String, _ action: Selector, on: Bool = false) -> NSMenuItem {
+        let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.state = on ? .on : .off
+        return item
+    }
+
+    @objc private func ask() { dive.listen() }
+    @objc private func stop() { dive.stop() }
+    @objc private func forget() { dive.forget() }
+    @objc private func showMe() { dive.show.toggle() }
+    @objc private func careful() { dive.careful.toggle() }
+    @objc private func openSetup() { dive.setUp() }
+
+    @objc private func login() {
+        let me = SMAppService.mainApp
+        try? me.status == .enabled ? me.unregister() : me.register()
+    }
+
+    @objc private func about() {
+        NSApp.activate(ignoringOtherApps: true)
+        let line = NSAttributedString(string: "fastdive.velofy.co", attributes: [.link: URL(string: "https://fastdive.velofy.co")!, .font: NSFont.systemFont(ofSize: 11)])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: line])
+    }
+
+}

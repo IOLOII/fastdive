@@ -1,0 +1,523 @@
+//! What the engine has to do, run by both compilers' builds. Each entry that comes back is
+//! the name of a check that failed.
+//!
+//! Most checks play a whole request: they take the part of the person, the Mac and Claude.
+use crate::base64;
+use crate::engine::{Engine, Out};
+use crate::face::{Face, Mood};
+use crate::json::{self, Value};
+use crate::motion;
+use crate::quick;
+use crate::step::{self, Keys, Verb};
+use crate::wire::Reader;
+use crate::words;
+
+pub fn run() -> Vec<&'static str> {
+    let mut failed: Vec<&'static str> = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failed.push(name);
+        }
+    };
+    check(json_survives_a_round_trip(), "JSON survives a round trip");
+    check(broken_json_is_refused(), "broken JSON is refused");
+    check(pictures_are_encoded(), "pictures are encoded");
+    check(words_match_whole(), "words match whole");
+    check(keys_are_read(), "keys are read");
+    check(only_web_addresses_open(), "only web addresses open");
+    check(plain_requests_need_no_model(), "plain requests need no model");
+    check(steps_are_read_as_they_are_written(), "steps are read as they are written");
+    check(the_pointer_lands_on_the_target(), "the pointer lands on the target");
+    check(the_face_is_steady(), "the face is steady");
+    check(a_request_runs(), "a request runs");
+    check(steps_start_early_and_run_once(), "steps start early and run once");
+    check(clicks_stay_on_the_screen(), "clicks stay on the screen");
+    check(sending_asks_first(), "sending asks first");
+    check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
+    check(numbers_last(), "numbers last");
+    check(a_risky_choice_asks(), "a risky choice asks");
+    check(no_means_no(), "no means no");
+    check(a_yes_is_for_one_question(), "a yes is for one question");
+    check(the_live_name_counts(), "the live name counts");
+    check(terminals_ask_first(), "terminals ask first");
+    check(passwords_are_never_typed(), "passwords are never typed");
+    check(private_apps_stay_private(), "private apps stay private");
+    check(another_app_ends_the_list(), "another app ends the list");
+    check(nothing_runs_after_stop(), "nothing runs after stop");
+    check(a_stopped_answer_is_ignored(), "a stopped answer is ignored");
+    check(show_never_acts(), "show never acts");
+    check(careful_asks_once_for_a_call(), "careful asks once for a call");
+    check(a_dead_session_comes_back(), "a dead session comes back");
+    failed
+}
+
+// The small parts
+
+fn json_survives_a_round_trip() -> bool {
+    let source = "{\"a\":[1,-2.5,true,null],\"b\":\"x\\\"\\\\\\n\\u00e9\\ud83d\\ude00\",\"c\":{}}";
+    let v = match json::parse(source) {
+        Some(v) => v,
+        None => return false,
+    };
+    let back = json::write(&v);
+    v.get("b").str() == "x\"\\\né😀" && json::parse(&back) == Some(v) && back.contains("[1,-2.50,true,null]")
+}
+
+fn broken_json_is_refused() -> bool {
+    ["", "{", "[1,]", "{\"a\"}", "\"\\x\"", "1 2", "nul", "\"open", "[[", "-"].iter().all(|s| json::parse(s).is_none())
+}
+
+fn pictures_are_encoded() -> bool {
+    base64::encode(b"Man") == "TWFu" && base64::encode(b"Ma") == "TWE=" && base64::encode(b"M") == "TQ==" && base64::encode(&[]).is_empty()
+}
+
+fn words_match_whole() -> bool {
+    words::has("send now", "send") && !words::has("sender", "send") && !words::has("resend", "send") && words::has("立即付款", "付款")
+        && words::has("jetzt überweisen", "überweisen") && words::clip("  a \n b  c", 9) == "a b c" && words::clip("abcdef", 3) == "abc…"
+}
+
+fn keys_are_read() -> bool {
+    let k = match Keys::read("Cmd+Shift+S") {
+        Some(k) => k,
+        None => return false,
+    };
+    let plus = match Keys::read("cmd++") {
+        Some(k) => k.key,
+        None => String::new(),
+    };
+    k.cmd && k.shift && !k.opt && k.key == "s" && k.show() == "⇧⌘S" && plus == "+" && Keys::read("f12").is_some()
+        && Keys::read("cmd").is_none() && Keys::read("a+b").is_none() && Keys::read("banana").is_none()
+}
+
+fn only_web_addresses_open() -> bool {
+    step::address("velofy.co/work") == Some(String::from("https://velofy.co/work"))
+        && step::address("http://a.com").is_some()
+        && ["file:///etc", "javascript:alert(1)", "notes", "a b.com", "x.1", "", "https://a.com/\"b"].iter().all(|a| step::address(a).is_none())
+}
+
+fn plain_requests_need_no_model() -> bool {
+    let apps = vec![String::from("Safari"), String::from("Google Chrome"), String::from("Notes")];
+    let is = |ask: &str, verb: Verb, text: &str| match quick::read(ask, &apps) {
+        Some(s) => s.verb == verb && s.text == text,
+        None => false,
+    };
+    is("Open Safari.", Verb::OpenApp, "Safari") && is("please open chrome", Verb::OpenApp, "Google Chrome")
+        && is("go to velofy.co", Verb::OpenUrl, "https://velofy.co") && is("scroll down", Verb::Scroll, "")
+        && quick::read("open safari and go to velofy.co", &apps).is_none() && quick::read("open the last mail", &apps).is_none()
+        && quick::is_lesson("Show me how to add a folder") && quick::is_lesson("Where do I turn on dark mode?") && !quick::is_lesson("Show the sidebar")
+        && quick::is_stop("Stop!") && !quick::is_stop("stop the timer")
+}
+
+fn steps_are_read_as_they_are_written() -> bool {
+    let mut r = Reader::new();
+    r.grow("{\"steps\": [{\"do\":\"click\",\"id\"");
+    let early = r.next().is_none();
+    r.grow(":4}, {\"do\":\"type\",\"text\":\"a } \\\" ]\"");
+    let first = match r.next() {
+        Some(v) => v.get("id").uint() == Some(4),
+        None => false,
+    };
+    let half = r.next().is_none();
+    r.grow("}]}");
+    let second = match r.next() {
+        Some(v) => v.get("text").str() == "a } \" ]",
+        None => false,
+    };
+    early && first && half && second && r.next().is_none()
+}
+
+fn the_pointer_lands_on_the_target() -> bool {
+    let (x, y) = motion::place(10.0, 20.0, 700.0, 400.0, 1.0);
+    let (a, _) = motion::place(10.0, 20.0, 700.0, 400.0, 0.5);
+    x == 700.0 && y == 400.0 && a > 355.0 && motion::time(0.0, 0.0, 9000.0, 9000.0) == 180 && motion::time(5.0, 5.0, 5.0, 5.0) == 0
+}
+
+fn the_face_is_steady() -> bool {
+    let mut f = Face::new();
+    let mut ok = true;
+    let moods = [Mood::Thinking, Mood::Happy, Mood::Listening, Mood::Sorry, Mood::Working, Mood::Asking, Mood::Calm];
+    for m in moods.iter() {
+        for _ in 0..120 {
+            let p = f.step(0.05, *m, 5.0, -5.0, 1.0);
+            ok = ok && p.eyes > -0.4 && p.eyes < 1.6 && p.size > 0.5 && p.size < 1.4 && p.look_x < 1.4 && p.look_y > -1.4 && p.tilt < 1.0;
+        }
+    }
+    ok
+}
+
+// Whole requests
+
+struct Play {
+    e: Engine,
+    lines: Vec<Value>,
+    done: Vec<Value>,
+}
+
+const NOTES: &str = "\"app\":\"Notes\",\"bundle\":\"com.apple.Notes\",\"window\":\"Notes\"";
+const NODES: &str = "[{\"r\":\"AXButton\",\"n\":\"New Note\",\"x\":10,\"y\":10,\"w\":80,\"h\":20},{\"r\":\"AXGroup\",\"x\":0,\"y\":0,\"w\":5,\"h\":5},{\"r\":\"AXTextArea\",\"n\":\"Body\",\"x\":100,\"y\":50,\"w\":2000,\"h\":700,\"f\":true},{\"r\":\"AXTextField\",\"s\":\"AXSecureTextField\",\"n\":\"Password\",\"v\":\"hunter2\",\"x\":10,\"y\":90,\"w\":80,\"h\":20},{\"r\":\"AXButton\",\"n\":\"Send\",\"x\":10,\"y\":130,\"w\":80,\"h\":20},{\"r\":\"AXCheckBox\",\"n\":\"Send me news\",\"v\":\"off\",\"x\":10,\"y\":160,\"w\":80,\"h\":20}]";
+
+impl Play {
+    /// A session that is up, with `ask` on its way to Claude.
+    fn new(ask: &str, more: &str) -> Play {
+        let mut p = Play { e: Engine::new(), lines: Vec::new(), done: Vec::new() };
+        p.event("{\"type\":\"start\"}");
+        p.line("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"start\"}}");
+        p.event(&format!("{{\"type\":\"ask\",\"text\":\"{}\"{}}}", ask, more));
+        p
+    }
+
+    fn drain(&mut self) {
+        while let Some(o) = self.e.next() {
+            let (s, to) = match o {
+                Out::Line(s) => (s, &mut self.lines),
+                Out::Do(s) => (s, &mut self.done),
+            };
+            if let Some(v) = json::parse(&s) {
+                to.push(v);
+            }
+        }
+    }
+
+    fn event(&mut self, source: &str) {
+        self.e.event(source, b"jpg");
+        self.drain();
+    }
+
+    fn line(&mut self, source: &str) {
+        self.e.line(source);
+        self.drain();
+    }
+
+    /// The newest command, and whether it is `what`.
+    fn last(&self, what: &str) -> bool {
+        match self.done.last() {
+            Some(v) => v.get("do").str() == what,
+            None => false,
+        }
+    }
+
+    fn newest(&self, what: &str) -> &Value {
+        const NONE: &Value = &Value::Null;
+        match self.done.iter().rev().find(|v| v.get("do").str() == what) {
+            Some(v) => v,
+            None => NONE,
+        }
+    }
+
+    fn times(&self, what: &str) -> usize {
+        self.done.iter().filter(|v| v.get("do").str() == what).count()
+    }
+
+    fn n(&self) -> u64 {
+        match self.done.iter().rev().find(|v| !v.get("n").is_null()) {
+            Some(v) => v.get("n").uint().unwrap_or(0),
+            None => 0,
+        }
+    }
+
+    fn screen(&mut self, app: &str, nodes: &str) {
+        let n = self.n();
+        self.event(&format!("{{\"type\":\"screen\",\"n\":{},{},\"w\":1000,\"h\":800,\"pw\":500,\"nodes\":{}}}", n, app, nodes));
+    }
+
+    fn here(&mut self, app: &str, more: &str) {
+        let n = self.n();
+        self.event(&format!("{{\"type\":\"here\",\"n\":{},{}{}}}", n, app, more));
+    }
+
+    fn ok(&mut self) {
+        let n = self.n();
+        self.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":true}}", n));
+    }
+
+    fn answer(&mut self, yes: bool) {
+        let n = self.n();
+        self.event(&format!("{{\"type\":\"answer\",\"n\":{},\"yes\":{}}}", n, yes));
+    }
+
+    fn call(&mut self, name: &str, input: &str) {
+        self.line(&format!("{{\"type\":\"control_request\",\"request_id\":\"q1\",\"request\":{{\"subtype\":\"mcp_message\",\"server_name\":\"mac\",\"message\":{{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{{\"name\":\"{}\",\"arguments\":{},\"_meta\":{{\"claudecode/toolUseId\":\"t1\"}}}}}}}}}}", name, input));
+    }
+
+    /// What the last tool result says, and whether it is a failure.
+    fn result(&self) -> (String, bool) {
+        for v in self.lines.iter().rev() {
+            let r = v.get("response").get("response").get("mcp_response").get("result");
+            if let Some(part) = r.get("content").list().first() {
+                return (String::from(part.get("text").str()), r.get("isError").is_true());
+            }
+        }
+        (String::new(), false)
+    }
+
+    fn ends(&mut self, text: &str) {
+        self.line(&format!("{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"{}\"}}", text));
+    }
+}
+
+fn a_request_runs() -> bool {
+    let mut p = Play::new("write hello", "");
+    let sees = p.last("see");
+    p.screen(NOTES, NODES);
+    let sent = match p.lines.last() {
+        Some(v) => {
+            let parts = v.get("message").get("content").list();
+            let words = match parts.get(1) {
+                Some(w) => String::from(w.get("text").str()),
+                None => String::new(),
+            };
+            parts.len() == 2 && words.contains("1 button \"New Note\" 25,10") && words.contains("Request: write hello") && !words.contains("hunter2")
+        }
+        None => false,
+    };
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"type\",\"text\":\"hello\"}]}");
+    let asks_where = p.last("where") && p.newest("where").get("node").uint() == Some(0);
+    p.here(NOTES, ",\"rect\":[20,10,80,20]");
+    let clicked = p.last("step") && p.newest("step").get("x").num() == Some(60.0) && p.newest("step").get("label").str() == "Click New Note";
+    p.ok();
+    p.here(NOTES, "");
+    let typed = p.newest("step").get("text").str() == "hello";
+    p.ok();
+    p.screen(NOTES, "[]");
+    let (text, failed) = p.result();
+    p.ends("Wrote hello.");
+    let done = p.newest("done");
+    sees && sent && asks_where && clicked && typed && text.starts_with("Done.") && !failed
+        && done.get("text").str() == "Wrote hello." && done.get("ok").is_true() && done.get("ran").uint() == Some(2)
+}
+
+fn begin(id: &str) -> String {
+    format!("{{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{{\"type\":\"tool_use\",\"id\":\"{}\",\"name\":\"mcp__mac__act\",\"input\":{{}}}}}}}}", id)
+}
+
+fn grow(more: &str) -> String {
+    let part = json::write(&json::text(more));
+    format!("{{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"input_json_delta\",\"partial_json\":{}}}}}}}", part)
+}
+
+fn steps_start_early_and_run_once() -> bool {
+    let mut p = Play::new("write hello", "");
+    p.screen(NOTES, NODES);
+    p.line(&begin("t1"));
+    p.line(&grow("{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"ty"));
+    p.here(NOTES, "");
+    let early = p.last("step");
+    p.ok();
+    let waits = p.times("where") == 1;
+    p.line(&grow("pe\",\"text\":\"hello\"}]}"));
+    p.here(NOTES, "");
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"type\",\"text\":\"hello\"}]}");
+    p.ok();
+    early && waits && p.times("step") == 2 && p.last("see")
+}
+
+fn clicks_stay_on_the_screen() -> bool {
+    let mut p = Play::new("click there", "");
+    p.screen(NOTES, NODES);
+    // The body reaches past the right edge, so its middle is the middle of what can be seen.
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":2},{\"do\":\"click\",\"x\":90000,\"y\":-4}]}");
+    let middle = p.newest("where").get("x").num() == Some(550.0);
+    p.here(NOTES, "");
+    p.ok();
+    let w = p.newest("where");
+    middle && w.get("x").num() == Some(999.0) && w.get("y").num() == Some(0.0)
+}
+
+const FIELD: &str = ",\"focus\":{\"r\":\"AXTextArea\",\"n\":\"Message\"}";
+const CHAT: &str = "\"app\":\"Slack\",\"bundle\":\"com.tinyspeck.slackmacgap\",\"window\":\"general\"";
+
+fn sending_asks_first() -> bool {
+    let mut p = Play::new("say hi", "");
+    p.screen(CHAT, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"type\",\"text\":\"hi\"},{\"do\":\"key\",\"text\":\"return\"}]}");
+    p.here(CHAT, FIELD);
+    p.ok();
+    p.here(CHAT, FIELD);
+    let asks = p.last("ask") && p.newest("ask").get("detail").str() == "hi" && p.times("step") == 1;
+    p.answer(true);
+    p.here(CHAT, FIELD);
+    asks && p.times("step") == 2 && p.newest("step").get("key").str() == "return"
+}
+
+fn a_checkbox_sends_nothing() -> bool {
+    let mut p = Play::new("sign up for news", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":5}]}");
+    p.here(NOTES, ",\"hit\":{\"r\":\"AXCheckBox\",\"n\":\"Send me news\"}");
+    p.times("ask") == 0 && p.times("step") == 1
+}
+
+/// Claude may use a number from an earlier list, as long as the control is still there.
+fn numbers_last() -> bool {
+    const LATER: &str = "[{\"i\":31,\"r\":\"AXButton\",\"n\":\"Other\",\"x\":10,\"y\":10,\"w\":80,\"h\":20},{\"i\":7,\"r\":\"AXButton\",\"n\":\"Next\",\"x\":10,\"y\":40,\"w\":80,\"h\":20}]";
+    let mut p = Play::new("go on", "");
+    p.screen(NOTES, LATER);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":7},{\"do\":\"click\",\"id\":2}]}");
+    p.here(NOTES, "");
+    let right = p.newest("step").get("label").str() == "Click Next";
+    p.ok();
+    p.screen(NOTES, LATER);
+    let (text, failed) = p.result();
+    right && failed && text.contains("no control 2")
+}
+
+fn a_risky_choice_asks() -> bool {
+    let mut p = Play::new("choose delete", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"choose\",\"id\":1,\"text\":\"Delete Forever\"}]}");
+    p.here(NOTES, "");
+    p.last("ask") && p.times("step") == 0
+}
+
+fn no_means_no() -> bool {
+    let mut p = Play::new("send it", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":4},{\"do\":\"key\",\"text\":\"return\"}]}");
+    p.here(NOTES, "");
+    let asks = p.last("ask") && p.newest("ask").get("title").str() == "Send this?";
+    p.answer(false);
+    p.screen(NOTES, NODES);
+    let (text, failed) = p.result();
+    asks && failed && text.contains("said no") && p.times("step") == 0
+}
+
+fn a_yes_is_for_one_question() -> bool {
+    let mut p = Play::new("send it", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":4}]}");
+    p.here(NOTES, "");
+    p.answer(true);
+    p.here(NOTES, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Delete All\"}");
+    p.times("step") == 0 && p.times("ask") == 2
+}
+
+fn the_live_name_counts() -> bool {
+    let mut p = Play::new("make a note", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}]}");
+    p.here(NOTES, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Delete\"}");
+    p.last("ask") && p.times("step") == 0
+}
+
+fn terminals_ask_first() -> bool {
+    const SHELL: &str = "\"app\":\"Terminal\",\"bundle\":\"com.apple.Terminal\",\"window\":\"zsh\"";
+    let mut p = Play::new("list files", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"open_app\",\"text\":\"Terminal\"},{\"do\":\"type\",\"text\":\"ls\"},{\"do\":\"key\",\"text\":\"return\"}]}");
+    p.here(NOTES, "");
+    p.ok();
+    p.here(SHELL, "");
+    p.ok();
+    p.here(SHELL, "");
+    let held = p.last("ask") && p.newest("ask").get("detail").str() == "ls";
+    let mut q = Play::new("list files", "");
+    q.screen(SHELL, "[]");
+    q.call("act", "{\"steps\":[{\"do\":\"type\",\"text\":\"rm -rf x\\n\"}]}");
+    q.here(SHELL, "");
+    held && q.last("ask") && q.times("step") == 0
+}
+
+fn passwords_are_never_typed() -> bool {
+    let tries = [
+        ("{\"steps\":[{\"do\":\"type\",\"id\":3,\"text\":\"x\"}]}", ",\"hit\":{\"r\":\"AXTextField\",\"s\":\"AXSecureTextField\",\"n\":\"Password\"}"),
+        ("{\"steps\":[{\"do\":\"type\",\"text\":\"x\"}]}", ",\"focus\":{\"r\":\"AXTextField\",\"s\":\"AXSecureTextField\",\"n\":\"Password\"}"),
+        ("{\"steps\":[{\"do\":\"type\",\"text\":\"x\"}]}", ",\"locked\":true"),
+    ];
+    tries.iter().all(|(steps, here)| {
+        let mut p = Play::new("sign in", "");
+        p.screen(NOTES, NODES);
+        p.call("act", steps);
+        p.here(NOTES, here);
+        p.screen(NOTES, NODES);
+        let (text, failed) = p.result();
+        failed && text.contains("password") && p.times("step") == 0
+    })
+}
+
+fn private_apps_stay_private() -> bool {
+    const VAULT: &str = "\"app\":\"1Password\",\"bundle\":\"com.1password.1password\",\"window\":\"Bank\"";
+    let mut p = Play::new("copy it", "");
+    p.screen(VAULT, NODES);
+    let clean = match p.lines.last() {
+        Some(v) => {
+            let all = json::write(v);
+            !all.contains("Bank") && !all.contains("New Note") && !all.contains("image/jpeg")
+        }
+        None => false,
+    };
+    p.call("act", "{\"steps\":[{\"do\":\"key\",\"text\":\"cmd+c\"}]}");
+    p.here(VAULT, "");
+    clean && p.times("step") == 0
+}
+
+fn another_app_ends_the_list() -> bool {
+    let mut p = Play::new("make a note", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}]}");
+    p.here(CHAT, "");
+    p.screen(CHAT, "[]");
+    let (text, failed) = p.result();
+    failed && text.contains("another app") && p.times("step") == 0
+}
+
+fn nothing_runs_after_stop() -> bool {
+    let mut p = Play::new("write hello", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"type\",\"text\":\"hello\"}]}");
+    p.here(NOTES, "");
+    let late = p.n();
+    p.event("{\"type\":\"stop\"}");
+    let told = p.lines.iter().any(|v| v.get("request").get("subtype").str() == "interrupt") && p.last("stopped");
+    p.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":true}}", late));
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}]}");
+    let (_, failed) = p.result();
+    told && failed && p.times("step") == 1 && p.times("where") == 1
+}
+
+fn a_stopped_answer_is_ignored() -> bool {
+    let mut p = Play::new("one", "");
+    p.screen(NOTES, NODES);
+    p.event("{\"type\":\"ask\",\"text\":\"two\"}");
+    p.screen(NOTES, NODES);
+    p.ends("first");
+    let quiet = p.times("done") == 0;
+    p.ends("second");
+    quiet && p.newest("done").get("text").str() == "second"
+}
+
+fn show_never_acts() -> bool {
+    let mut p = Play::new("how do I make a note", "");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1}]}");
+    p.screen(NOTES, NODES);
+    let (_, failed) = p.result();
+    p.call("show", "{\"marks\":[{\"id\":1,\"text\":\"Click here\"}],\"wait\":true}");
+    let drawn = p.newest("draw").get("marks").list().len() == 1;
+    p.event("{\"type\":\"did\"}");
+    failed && drawn && p.last("see") && p.times("step") == 0
+}
+
+fn careful_asks_once_for_a_call() -> bool {
+    let mut p = Play::new("write hello", ",\"careful\":true");
+    p.screen(NOTES, NODES);
+    p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1},{\"do\":\"type\",\"text\":\"hello\"}]}");
+    p.here(NOTES, "");
+    let plan = p.newest("ask").get("detail").str() == "Click New Note, Type “hello”" && p.times("step") == 0;
+    p.answer(true);
+    p.here(NOTES, "");
+    p.ok();
+    p.here(NOTES, "");
+    plan && p.times("step") == 2 && p.times("ask") == 1
+}
+
+fn a_dead_session_comes_back() -> bool {
+    let mut p = Play::new("one", "");
+    p.screen(NOTES, NODES);
+    p.event("{\"type\":\"closed\",\"why\":\"\"}");
+    let told = !p.newest("done").get("ok").is_true() && p.times("spawn") == 2;
+    p.event("{\"type\":\"closed\"}");
+    p.event("{\"type\":\"closed\",\"why\":\"no such file\"}");
+    let gives_up = p.last("offline") && p.times("spawn") == 3;
+    p.event("{\"type\":\"ask\",\"text\":\"again\"}");
+    told && gives_up && p.times("spawn") == 4
+}

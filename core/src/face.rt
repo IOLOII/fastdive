@@ -1,0 +1,125 @@
+//! The mascot's face: a white ball with two dark eyes.
+//!
+//! Each mood is a pose. The face moves from pose to pose on springs, blinks on its own, and
+//! looks where the work is.
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mood {
+    Calm,
+    Listening,
+    Thinking,
+    Working,
+    Asking,
+    Happy,
+    Sorry,
+}
+
+const MOODS: &[Mood] = &[Mood::Calm, Mood::Listening, Mood::Thinking, Mood::Working, Mood::Asking, Mood::Happy, Mood::Sorry];
+
+pub fn mood(n: u32) -> Mood {
+    match MOODS.get(n as usize) {
+        Some(m) => *m,
+        None => Mood::Calm,
+    }
+}
+
+/// What to draw.
+#[derive(Clone, Copy)]
+pub struct Pose {
+    /// 1 is open, 0 is shut.
+    pub eyes: f32,
+    /// 1 bends the eyes into a smile.
+    pub joy: f32,
+    /// Where the ball is turned to, from -1 to 1 each way. Down is positive.
+    pub look_x: f32,
+    pub look_y: f32,
+    /// How far the head leans, in radians.
+    pub tilt: f32,
+    pub size: f32,
+}
+
+const PARTS: usize = 6;
+
+pub struct Face {
+    now: [f32; PARTS],
+    speed: [f32; PARTS],
+    clock: f32,
+    blink: f32,
+    seed: u32,
+}
+
+impl Face {
+    pub fn new() -> Face {
+        Face { now: [1.0, 0.0, 0.0, 0.0, 0.0, 0.6], speed: [0.0; PARTS], clock: 0.0, blink: 1.6, seed: 7 }
+    }
+
+    /// Moves the face on by `dt` seconds. `look` is where to look, from -1 to 1 each way, and
+    /// `voice` is how loud the person speaks, from 0 to 1.
+    pub fn step(&mut self, dt: f32, mood: Mood, look_x: f32, look_y: f32, voice: f32) -> Pose {
+        let dt = if dt > 0.0 && dt < 0.05 { dt } else { 0.05 };
+        self.clock = if self.clock < 100000.0 { self.clock + dt } else { 0.0 };
+        self.blink -= dt;
+        let target = self.target(mood, unit(look_x), unit(look_y), unit(voice));
+        // Two short steps keep a stiff spring steady at 20 frames a second.
+        for _ in 0..2 {
+            let h = dt / 2.0;
+            for i in 0..PARTS {
+                // The lids are quick, and the ball turns more slowly.
+                let k: f32 = if i < 2 { 620.0 } else { 170.0 };
+                let c: f32 = if i < 2 { 44.0 } else { 19.0 };
+                self.speed[i] += ((target[i] - self.now[i]) * k - self.speed[i] * c) * h;
+                self.now[i] += self.speed[i] * h;
+            }
+        }
+        let n = &self.now;
+        Pose { eyes: n[0], joy: n[1], look_x: n[2], look_y: n[3], tilt: n[4], size: n[5] }
+    }
+
+    fn target(&mut self, mood: Mood, x: f32, y: f32, voice: f32) -> [f32; PARTS] {
+        let mut t: [f32; PARTS] = match mood {
+            Mood::Calm => [1.0, 0.0, x, y, 0.0, 1.0],
+            Mood::Listening => [1.06 + 0.12 * voice, 0.0, x * 0.5, y * 0.5 - 0.15, 0.14, 1.0 + 0.14 * voice],
+            Mood::Thinking => [0.95, 0.0, self.wander(), -0.85, 0.0, 1.0],
+            Mood::Working => [0.9, 0.0, x, y, 0.0, 1.0],
+            Mood::Asking => [1.15, 0.0, 0.0, 0.1, -0.16, 1.03],
+            Mood::Happy => [1.0, 1.0, x * 0.5, y * 0.5, 0.0, 1.08],
+            Mood::Sorry => [0.5, 0.0, x * 0.3, 0.7, 0.12, 0.96],
+        };
+        // A ball that looks up and to one side leans over to it.
+        t[4] += 0.5 * t[2] * t[3];
+        if mood != Mood::Happy && self.shut() {
+            t[0] = 0.0;
+        }
+        t
+    }
+
+    /// Blinks last a tenth of a second and come at uneven times.
+    fn shut(&mut self) -> bool {
+        if self.blink > 0.0 {
+            return false;
+        }
+        if self.blink < -0.1 {
+            self.seed = self.seed.wrapping_mul(1103515245).wrapping_add(12345);
+            self.blink = 1.8 + ((self.seed >> 16) % 100) as f32 / 28.0;
+        }
+        true
+    }
+
+    /// Thinking eyes drift from side to side.
+    fn wander(&self) -> f32 {
+        let turn = (self.clock * 1000.0) as u32 % 2600;
+        if turn < 1300 { 0.75 } else { -0.75 }
+    }
+}
+
+fn unit(v: f32) -> f32 {
+    if v > 1.0 {
+        1.0
+    } else if v < -1.0 {
+        -1.0
+    } else if v >= -1.0 {
+        v
+    } else {
+        0.0
+    }
+}

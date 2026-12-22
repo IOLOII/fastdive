@@ -1,0 +1,23 @@
+//! How the pointer travels: quickly at first, gently at the end, on a slight curve.
+use crate::kernel;
+
+/// Milliseconds for the way from one point to the other.
+pub fn time(x0: f64, y0: f64, x1: f64, y1: f64) -> u64 {
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let far = (dx * dx + dy * dy).sqrt();
+    if far < 1.0 { 0 } else { kernel::glide(if far < 100000.0 { far as u64 } else { 100000 }) }
+}
+
+/// Where the pointer is `part` of the way in time, from 0 to 1.
+pub fn place(x0: f64, y0: f64, x1: f64, y1: f64, part: f64) -> (f64, f64) {
+    if !(part < 1.0) {
+        return (x1, y1);
+    }
+    let t = if part > 0.0 { part } else { 0.0 };
+    let left = 1.0 - t;
+    let done = 1.0 - left * left * left;
+    // The curve bends most in the middle and ends exactly on the target.
+    let bend = done * (1.0 - done) * 0.22;
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    (x0 + dx * done - dy * bend, y0 + dy * done + dx * bend)
+}

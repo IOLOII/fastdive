@@ -1,0 +1,86 @@
+//! Small helpers for text.
+
+/// The first `limit` characters on one line, with a mark if there was more.
+pub fn clip(s: &str, limit: usize) -> String {
+    let mut out = String::new();
+    let mut count = 0;
+    let mut gap = false;
+    for c in s.chars() {
+        if c.is_whitespace() || c.is_control() {
+            gap = count > 0;
+            continue;
+        }
+        if count >= limit {
+            out.push('…');
+            break;
+        }
+        if gap {
+            out.push(' ');
+            gap = false;
+        }
+        out.push(c);
+        count += 1;
+    }
+    out
+}
+
+/// Whether `s` holds `word` as a word of its own. Scripts without spaces match anywhere.
+pub fn has(s: &str, word: &str) -> bool {
+    let spaced = word.is_ascii() || word.chars().all(|c| (c as u32) < 0x0250);
+    let mut start = 0;
+    while let Some(found) = find(s, word, start) {
+        if !spaced || (edge_before(s, found) && edge_after(s, found + word.len())) {
+            return true;
+        }
+        start = found + 1;
+    }
+    false
+}
+
+pub fn has_any(s: &str, words: &[&str]) -> bool {
+    words.iter().any(|w| has(s, w))
+}
+
+/// Where `needle` starts in `s`, from byte `start` on.
+fn find(s: &str, needle: &str, start: usize) -> Option<usize> {
+    let a = s.as_bytes();
+    let b = needle.as_bytes();
+    if b.is_empty() || a.len() < b.len() {
+        return None;
+    }
+    let mut i = start;
+    while i <= a.len() - b.len() {
+        let mut same = 0;
+        while same < b.len() && a.get(i + same) == b.get(same) {
+            same += 1;
+        }
+        if same == b.len() {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn edge_before(s: &str, i: usize) -> bool {
+    match i.checked_sub(1) {
+        Some(j) => !letter(s.as_bytes().get(j)),
+        None => true,
+    }
+}
+
+fn edge_after(s: &str, i: usize) -> bool {
+    !letter(s.as_bytes().get(i))
+}
+
+/// Part of a word: a letter, a digit, or a byte of an accented letter.
+fn letter(b: Option<&u8>) -> bool {
+    match b {
+        Some(c) => c.is_ascii_alphanumeric() || *c >= 128,
+        None => false,
+    }
+}
+
+pub fn count(s: &str) -> usize {
+    s.split_whitespace().count()
+}

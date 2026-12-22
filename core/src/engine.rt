@@ -1,0 +1,941 @@
+//! Fastdive's mind: it takes in what the person asks, what the Mac shows and what Claude
+//! says, and gives out the next thing to do. It never waits and never touches the Mac itself.
+use crate::guard::{self, Here, Named};
+use crate::json::{self, Object, Value};
+use crate::kernel;
+use crate::prompt;
+use crate::quick;
+use crate::screen::{Screen, Thing, PRIVATE};
+use crate::step::{self, Keys, Step, Verb};
+use crate::wire::{self, Reader, Reply, Said};
+use crate::words;
+
+/// A session that has read this much is slower than a new one.
+const LONG_SESSION: u64 = 80000;
+/// How often a session that dies is started again before the person is told.
+const RESTARTS: u32 = 3;
+
+/// What comes out of the engine.
+pub enum Out {
+    /// A line for Claude Code.
+    Line(String),
+    /// A command for the app, as JSON.
+    Do(String),
+}
+
+/// What the engine is waiting for from the app.
+enum Doing {
+    Nothing,
+    /// A picture and a list of the screen.
+    Seeing { why: See, tries: u32 },
+    /// The place where the next step goes.
+    Placing,
+    Stepping,
+    /// The person's yes or no.
+    Asking,
+    /// The person, to do what was pointed at.
+    Watching,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum See {
+    Ask,
+    After,
+    Look,
+}
+
+/// A tool call. Its steps start while Claude is still writing the rest of them.
+struct Call {
+    /// The request that it belongs to.
+    turn: u64,
+    tool: String,
+    name: String,
+    reader: Reader,
+    steps: Vec<Result<Step, String>>,
+    next: usize,
+    failed: Option<String>,
+    /// Set when the call is complete.
+    reply: Option<Reply>,
+    input: Value,
+    /// The person said yes to the everyday steps of this call.
+    trusted: bool,
+}
+
+impl Call {
+    fn new(turn: u64, tool: String, name: String) -> Call {
+        Call {
+            turn,
+            tool,
+            name,
+            reader: Reader::new(),
+            steps: Vec::new(),
+            next: 0,
+            failed: None,
+            reply: None,
+            input: Value::Null,
+            trusted: false,
+        }
+    }
+}
+
+pub struct Engine {
+    out: Vec<Out>,
+    apps: Vec<String>,
+    /// The session: running, and ready.
+    spawned: bool,
+    up: bool,
+    deaths: u32,
+    /// Counts requests. A step belongs to one of them.
+    turn: u64,
+    stopped: bool,
+    /// Claude works on a request.
+    active: bool,
+    /// Requests that were stopped, whose endings are still to come.
+    owed: u32,
+    asked: String,
+    /// The request waits for a session or a screen.
+    waiting: bool,
+    show: bool,
+    careful: bool,
+    screen: Option<Screen>,
+    before: u64,
+    calls: Vec<Call>,
+    doing: Doing,
+    /// Counts commands, so that a late reply to an old one is known.
+    serial: u64,
+    /// The question that the person said yes to, until its step runs.
+    yes: Option<String>,
+    question: String,
+    quick: Option<Step>,
+    typed: String,
+    said: String,
+    ran: u64,
+    reads: u64,
+    /// What Claude should know with the next request.
+    notes: Vec<String>,
+}
+
+impl Engine {
+    pub fn new() -> Engine {
+        Engine {
+            out: Vec::new(),
+            apps: Vec::new(),
+            spawned: false,
+            up: false,
+            deaths: 0,
+            turn: 0,
+            stopped: true,
+            active: false,
+            owed: 0,
+            asked: String::new(),
+            waiting: false,
+            show: false,
+            careful: false,
+            screen: None,
+            before: 0,
+            calls: Vec::new(),
+            doing: Doing::Nothing,
+            serial: 0,
+            yes: None,
+            question: String::new(),
+            quick: None,
+            typed: String::new(),
+            said: String::new(),
+            ran: 0,
+            reads: 0,
+            notes: Vec::new(),
+        }
+    }
+
+    pub fn next(&mut self) -> Option<Out> {
+        if self.out.is_empty() { None } else { Some(self.out.remove(0)) }
+    }
+
+    fn tell(&mut self, what: &str, with: Object) {
+        self.out.push(Out::Do(json::write(&with.text("do", what).end())));
+    }
+
+    fn mood(&mut self, mood: &str) {
+        self.tell("mood", json::object().text("mood", mood));
+    }
+
+    /// Commands that the app answers carry a number, and the answer has to bring it back.
+    fn request(&mut self, what: &str, with: Object, doing: Doing) {
+        self.serial += 1;
+        self.doing = doing;
+        let n = self.serial;
+        self.tell(what, with.with("n", json::num(n)));
+    }
+
+    // From the app
+
+    pub fn event(&mut self, source: &str, picture: &[u8]) {
+        let v = match json::parse(source) {
+            Some(v) => v,
+            None => return,
+        };
+        let current = v.get("n").uint() == Some(self.serial);
+        match v.get("type").str() {
+            "start" => self.spawn(),
+            "closed" => self.closed(v.get("why").str()),
+            "fresh" => self.fresh(),
+            "rest" => {
+                self.rest();
+            }
+            "apps" => self.apps = v.get("names").list().iter().map(|n| String::from(n.str())).collect(),
+            "ask" => self.ask(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true()),
+            "stop" => self.stop(),
+            "screen" if current => self.saw(Screen::read(&v), picture),
+            "here" if current => self.placed(&v),
+            "step" if current => self.stepped(v.get("ok").is_true(), v.get("why").str()),
+            "answer" if current => self.answered(v.get("yes").is_true()),
+            "did" => self.did(),
+            _ => {}
+        }
+    }
+
+    fn spawn(&mut self) {
+        if self.spawned {
+            return;
+        }
+        self.spawned = true;
+        self.up = false;
+        self.owed = 0;
+        self.reads = 0;
+        self.tell("spawn", json::object().with("args", prompt::arguments()).with("env", prompt::environment()));
+        self.out.push(Out::Line(wire::start()));
+    }
+
+    fn closed(&mut self, why: &str) {
+        self.spawned = false;
+        self.up = false;
+        self.owed = 0;
+        self.deaths += 1;
+        if self.active {
+            self.active = false;
+            self.finish(false, "Claude Code closed. Please ask again.");
+        }
+        if self.deaths < RESTARTS {
+            self.spawn();
+        } else {
+            self.waiting = false;
+            self.doing = Doing::Nothing;
+            self.tell("offline", json::object().text("why", &words::clip(why, 200)));
+        }
+    }
+
+    /// Starts a new session, between two requests.
+    fn fresh(&mut self) {
+        if self.rest() {
+            self.spawn();
+        }
+    }
+
+    /// Ends a session that nobody uses. The next `start` brings a new one.
+    fn rest(&mut self) -> bool {
+        if self.active || self.waiting || !self.spawned {
+            return false;
+        }
+        self.tell("kill", json::object());
+        self.spawned = false;
+        self.up = false;
+        true
+    }
+
+    fn ask(&mut self, text: &str, show: bool, careful: bool) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        if quick::is_stop(text) {
+            self.halt();
+            self.tell("stopped", json::object());
+            return;
+        }
+        self.halt();
+        self.turn += 1;
+        self.stopped = false;
+        self.asked = String::from(text);
+        self.show = show || quick::is_lesson(text);
+        self.careful = careful;
+        self.said.clear();
+        self.typed.clear();
+        self.ran = 0;
+        self.tell("begin", json::object().with("show", Value::Bool(self.show)));
+        if !self.show && !careful {
+            if let Some(step) = quick::read(text, &self.apps) {
+                self.mood("working");
+                self.quick = Some(step.clone());
+                self.run(self.turn, &step, "", None);
+                return;
+            }
+        }
+        self.think();
+    }
+
+    /// Sends the request to Claude as soon as there is a session and a screen.
+    fn think(&mut self) {
+        self.waiting = true;
+        self.mood("thinking");
+        if self.up {
+            self.see(See::Ask, 0, 0);
+        } else {
+            self.deaths = 0;
+            self.spawn();
+        }
+    }
+
+    fn see(&mut self, why: See, settle: u64, tries: u32) {
+        let hide = Value::List(PRIVATE.iter().map(|b| json::text(b)).collect());
+        self.request("see", json::object().with("settle", json::num(settle)).with("hide", hide), Doing::Seeing { why, tries });
+    }
+
+    fn saw(&mut self, screen: Screen, picture: &[u8]) {
+        let (why, tries) = match self.doing {
+            Doing::Seeing { why, tries } => (why, tries),
+            _ => return,
+        };
+        self.doing = Doing::Nothing;
+        let print = screen.print();
+        // The window has not caught up with the step yet, or the page is still loading.
+        let failed = self.calls.first().map_or(false, |c| c.failed.is_some());
+        let same = why == See::After && !failed && print == self.before && tries < 2;
+        let loading = screen.busy && tries < 12;
+        if same || loading {
+            self.see(why, if loading { 180 } else { 110 }, tries + 1);
+            return;
+        }
+        self.before = print;
+        let list = screen.describe();
+        let picture = if screen.is_private() { &[] } else { picture };
+        self.screen = Some(screen);
+        if why == See::Ask {
+            self.send(&list, picture);
+        } else {
+            self.reply(&list, picture);
+        }
+    }
+
+    fn send(&mut self, list: &str, picture: &[u8]) {
+        let mut words = String::new();
+        for note in self.notes.iter() {
+            words.push_str(note);
+            words.push('\n');
+        }
+        self.notes.clear();
+        words.push_str(&format!("Mode: {}.\n{}\n\nRequest: {}", if self.show { "show" } else { "do" }, list, self.asked));
+        self.waiting = false;
+        self.active = true;
+        self.out.push(Out::Line(wire::ask(&words, picture)));
+    }
+
+    /// Answers the first call with the new screen, and goes on to the next one.
+    fn reply(&mut self, list: &str, picture: &[u8]) {
+        if self.calls.is_empty() {
+            return;
+        }
+        let call = self.calls.remove(0);
+        if let Some(to) = &call.reply {
+            let (head, failed) = match (&call.failed, call.name.as_str()) {
+                (Some(why), _) => (format!("Step {} did not work: {}. The steps after it did not run.", call.next + 1, why), true),
+                (None, "act") => (String::from("Done."), false),
+                (None, _) => (String::new(), false),
+            };
+            self.out.push(Out::Line(wire::result(to, &format!("{}\n{}", head, list), picture, failed)));
+            self.mood("thinking");
+        }
+        self.advance();
+    }
+
+    // Steps
+
+    /// Takes the first call as far as it goes right now.
+    fn advance(&mut self) {
+        let call = match (&self.doing, self.calls.first()) {
+            (Doing::Nothing, Some(c)) if kernel::live(c.turn, self.turn, self.stopped) => c,
+            _ => return,
+        };
+        let complete = call.reply.is_some();
+        match call.name.as_str() {
+            // The person sees all of a call before they say yes to it.
+            "act" if self.careful && !complete => {}
+            "act" if call.failed.is_none() && call.next < call.steps.len() => self.place(),
+            "act" if complete => {
+                let settle = settle(call);
+                self.see(See::After, settle, 0);
+            }
+            "act" => {}
+            _ if !complete => {}
+            "show" => self.draw(),
+            "look" => self.zoom(),
+            _ => {
+                self.fail("there is no such tool");
+                self.see(See::Look, 0, 0);
+            }
+        }
+    }
+
+    fn fail(&mut self, why: &str) {
+        if let Some(call) = self.calls.first_mut() {
+            call.failed = Some(String::from(why));
+        }
+    }
+
+    /// Asks the app what is in front, and where the step's target is by now.
+    fn place(&mut self) {
+        let step = match self.step() {
+            Ok(s) => s,
+            Err(why) => {
+                self.fail(&why);
+                self.advance();
+                return;
+            }
+        };
+        if self.show {
+            self.fail("the mode is show, so the user does it themselves. Use show");
+            self.advance();
+            return;
+        }
+        let mut with = json::object();
+        if step.has_place() {
+            let screen = match &self.screen {
+                Some(s) => s,
+                None => return,
+            };
+            let spot = spot(screen, step.id, step.at);
+            let (x, y) = match spot {
+                Some((x, y, node)) => {
+                    if let Some(node) = node {
+                        with = with.with("node", json::num(node));
+                    }
+                    (x, y)
+                }
+                None => {
+                    self.fail(&format!("there is no control {} in the latest list", step.id.unwrap_or(0)));
+                    self.advance();
+                    return;
+                }
+            };
+            with = with.with("x", Value::Num(x)).with("y", Value::Num(y));
+        }
+        self.request("where", with, Doing::Placing);
+    }
+
+    fn step(&self) -> Result<Step, String> {
+        match self.calls.first() {
+            Some(call) => match call.steps.get(call.next) {
+                Some(s) => s.clone(),
+                None => Err(String::from("there is no step")),
+            },
+            None => Err(String::from("there is no call")),
+        }
+    }
+
+    /// Weighs the step against what is in front right now, then runs it, asks, or refuses.
+    fn placed(&mut self, v: &Value) {
+        if !matches!(self.doing, Doing::Placing) {
+            return;
+        }
+        self.doing = Doing::Nothing;
+        let here = Here::read(v);
+        let step = match self.step() {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        let screen = match &self.screen {
+            Some(s) => s,
+            None => return,
+        };
+        let moved_on = step.has_place() && screen.bundle != here.bundle;
+        let listed = match target(screen, step.id, step.at) {
+            Some(t) => Named { role: t.role, name: t.name.clone(), secret: t.secret },
+            None => Named { role: "", name: String::new(), secret: false },
+        };
+        let to = match target(screen, step.to_id, step.to) {
+            Some(t) => t.name.clone(),
+            None => String::new(),
+        };
+        let problem = if v.get("gone").is_true() {
+            Some("that control is gone")
+        } else if moved_on {
+            Some("another app is in front now, so the list is old")
+        } else {
+            guard::refuse(&step, &here)
+        };
+        if let Some(why) = problem {
+            self.fail(why);
+            self.advance();
+            return;
+        }
+        let (turn, trusted) = match self.calls.first() {
+            Some(call) => (call.turn, call.trusted),
+            None => return,
+        };
+        let weight = guard::weigh(&step, &listed, &to, &here, &self.typed);
+        let allowed = if self.careful && !trusted { guard::LOOK } else { guard::WORK };
+        // A yes counts for the question that was asked. If the screen changed since, ask again.
+        let question = format!("{} {}", weight.question, weight.detail);
+        let yes = match self.yes.take() {
+            Some(asked) => asked == question,
+            None => false,
+        };
+        if kernel::permit(weight.risk, allowed, yes) {
+            let rect = v.get("rect").list();
+            let live = match (rect.first(), rect.get(1), rect.get(2), rect.get(3)) {
+                (Some(x), Some(y), Some(w), Some(h)) => Some((x.num().unwrap_or(0.0), y.num().unwrap_or(0.0), w.num().unwrap_or(0.0), h.num().unwrap_or(0.0))),
+                _ => None,
+            };
+            self.run(turn, &step, &listed.name, live);
+            return;
+        }
+        let everyday = weight.risk < guard::GRAVE;
+        let title = if everyday { "May I do this?" } else { weight.question.as_str() };
+        let detail = if everyday { self.plan(&listed.name) } else { weight.detail.clone() };
+        let with = json::object().text("title", title).text("detail", &detail).with("grave", Value::Bool(!everyday));
+        self.question = if everyday { String::new() } else { question };
+        self.mood("asking");
+        self.request("ask", with, Doing::Asking);
+    }
+
+    /// The rest of the call in words, for a person who wants to say yes to each one.
+    fn plan(&self, listed: &str) -> String {
+        let mut out = String::new();
+        if let Some(call) = self.calls.first() {
+            for (i, step) in call.steps.iter().enumerate().skip(call.next) {
+                let name = match (step, &self.screen) {
+                    (Ok(s), Some(screen)) if i > call.next => match target(screen, s.id, s.at) {
+                        Some(t) => t.name.clone(),
+                        None => String::new(),
+                    },
+                    _ => String::from(listed),
+                };
+                if let Ok(s) = step {
+                    if !out.is_empty() {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&label(s, &name));
+                }
+            }
+        }
+        out
+    }
+
+    fn answered(&mut self, yes: bool) {
+        if !matches!(self.doing, Doing::Asking) {
+            return;
+        }
+        self.doing = Doing::Nothing;
+        if yes {
+            if self.question.is_empty() {
+                if let Some(call) = self.calls.first_mut() {
+                    call.trusted = true;
+                }
+            } else {
+                self.yes = Some(self.question.clone());
+            }
+            self.mood("working");
+            // The person took their time, so look again at what is in front.
+            self.place();
+        } else {
+            self.fail("the user said no. Stop here and do not try another way");
+            self.advance();
+        }
+    }
+
+    /// Hands a step to the app. `live` is where its control is by now.
+    fn run(&mut self, turn: u64, step: &Step, listed: &str, live: Option<(f64, f64, f64, f64)>) {
+        if !kernel::live(turn, self.turn, self.stopped) {
+            return;
+        }
+        let mut with = json::object()
+            .text("verb", verb(step.verb))
+            .text("label", &label(step, listed))
+            .with("amount", Value::Num(step.amount))
+            .with("replace", Value::Bool(step.replace));
+        match step.verb {
+            Verb::Key => {
+                if let Some(k) = Keys::read(&step.text) {
+                    with = with
+                        .text("key", &k.key)
+                        .with("cmd", Value::Bool(k.cmd))
+                        .with("ctrl", Value::Bool(k.ctrl))
+                        .with("opt", Value::Bool(k.opt))
+                        .with("shift", Value::Bool(k.shift));
+                    if k.key.as_str() == "return" {
+                        self.typed.clear();
+                    }
+                }
+            }
+            Verb::OpenUrl => {
+                if let Some(url) = step::address(&step.text) {
+                    with = with.text("text", &url);
+                }
+            }
+            _ => with = with.text("text", &step.text),
+        }
+        match step.verb {
+            Verb::Type => self.typed.push_str(&step.text),
+            Verb::OpenApp | Verb::OpenUrl => self.typed.clear(),
+            _ => {}
+        }
+        if let Some(screen) = &self.screen {
+            if step.has_place() {
+                let from = match live {
+                    Some((x, y, w, h)) => Some(screen.inside(x + w / 2.0, y + h / 2.0)),
+                    None => spot(screen, step.id, step.at).map(|(x, y, _)| (x, y)),
+                };
+                if let Some((x, y)) = from {
+                    with = with.with("x", Value::Num(x)).with("y", Value::Num(y));
+                }
+            }
+            if let Some((x, y, _)) = spot(screen, step.to_id, step.to) {
+                with = with.with("x2", Value::Num(x)).with("y2", Value::Num(y));
+            }
+        }
+        self.ran += 1;
+        self.request("step", with, Doing::Stepping);
+    }
+
+    fn stepped(&mut self, ok: bool, why: &str) {
+        if !matches!(self.doing, Doing::Stepping) {
+            return;
+        }
+        self.doing = Doing::Nothing;
+        if let Some(step) = self.quick.take() {
+            if ok {
+                self.notes.push(format!("(Before this, the user asked \"{}\" and it was done.)", self.asked));
+                self.finish(true, "");
+            } else {
+                // Not so plain after all.
+                self.notes.push(format!("({} did not work: {}.)", label(&step, ""), why));
+                self.think();
+            }
+            return;
+        }
+        if ok {
+            if let Some(call) = self.calls.first_mut() {
+                call.next += 1;
+            }
+        } else {
+            self.fail(if why.is_empty() { "macOS refused it" } else { why });
+        }
+        self.advance();
+    }
+
+    // Pointing
+
+    fn draw(&mut self) {
+        let mut marks = Vec::new();
+        let mut wait = false;
+        if let (Some(call), Some(screen)) = (self.calls.first(), &self.screen) {
+            wait = call.input.get("wait").is_true();
+            for m in call.input.get("marks").list().iter() {
+                let at = match (m.get("x").num(), m.get("y").num()) {
+                    (Some(x), Some(y)) => Some((x, y)),
+                    _ => None,
+                };
+                let (x, y, w, h) = match target(screen, m.get("id").uint(), None) {
+                    Some(t) => (t.x, t.y, t.w, t.h),
+                    None => match spot(screen, None, at) {
+                        Some((x, y, _)) => (x - 18.0, y - 18.0, 36.0, 36.0),
+                        None => continue,
+                    },
+                };
+                marks.push(json::object()
+                    .with("x", Value::Num(x))
+                    .with("y", Value::Num(y))
+                    .with("w", Value::Num(w))
+                    .with("h", Value::Num(h))
+                    .text("text", &words::clip(m.get("text").str(), 90))
+                    .end());
+            }
+        }
+        if marks.is_empty() {
+            self.fail("none of these marks is on the screen");
+            self.see(See::Look, 0, 0);
+            return;
+        }
+        self.ran += 1;
+        self.tell("draw", json::object().with("marks", Value::List(marks)).with("wait", Value::Bool(wait)));
+        if wait {
+            self.mood("listening");
+            self.doing = Doing::Watching;
+        } else {
+            let call = self.calls.remove(0);
+            if let Some(to) = &call.reply {
+                self.out.push(Out::Line(wire::result(to, "The marks are on the screen.", &[], false)));
+            }
+            self.advance();
+        }
+    }
+
+    /// The person clicked or pressed Return while Fastdive pointed at something.
+    fn did(&mut self) {
+        if matches!(self.doing, Doing::Watching) {
+            self.doing = Doing::Nothing;
+            self.tell("draw", json::object().with("marks", Value::List(Vec::new())));
+            self.mood("thinking");
+            self.see(See::After, 260, 0);
+        }
+    }
+
+    fn zoom(&mut self) {
+        let part = match (self.calls.first(), &self.screen) {
+            (Some(call), Some(screen)) => {
+                let i = &call.input;
+                match (i.get("x").num(), i.get("y").num(), i.get("w").num(), i.get("h").num()) {
+                    (Some(x), Some(y), Some(w), Some(h)) if w > 0.0 && h > 0.0 => {
+                        let (x0, y0) = screen.point(x, y);
+                        let (x1, y1) = screen.point(x + w, y + h);
+                        Some((x0, y0, x1 - x0, y1 - y0))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let hide = Value::List(PRIVATE.iter().map(|b| json::text(b)).collect());
+        let mut with = json::object().with("settle", json::num(0)).with("hide", hide);
+        if let Some((x, y, w, h)) = part {
+            if w > 8.0 && h > 8.0 {
+                with = with.with("part", Value::List(vec![Value::Num(x), Value::Num(y), Value::Num(w), Value::Num(h)]));
+            }
+        }
+        self.request("see", with, Doing::Seeing { why: See::Look, tries: 0 });
+    }
+
+    // Stopping and finishing
+
+    /// Drops everything under way, quietly.
+    fn halt(&mut self) {
+        let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
+        self.stopped = true;
+        self.serial += 1;
+        self.doing = Doing::Nothing;
+        self.waiting = false;
+        self.yes = None;
+        self.quick = None;
+        if self.active {
+            self.active = false;
+            self.owed += 1;
+            self.out.push(Out::Line(wire::interrupt(self.turn)));
+            self.notes.push(format!("(The user stopped the last request, \"{}\".)", words::clip(&self.asked, 200)));
+        }
+        let calls = std::mem::take(&mut self.calls);
+        for call in calls.iter() {
+            if let Some(to) = &call.reply {
+                self.out.push(Out::Line(wire::result(to, "The user stopped this.", &[], true)));
+            }
+        }
+        if busy {
+            self.tell("halt", json::object());
+        }
+    }
+
+    fn stop(&mut self) {
+        let busy = self.active || self.waiting || !matches!(self.doing, Doing::Nothing);
+        self.halt();
+        if busy {
+            self.tell("stopped", json::object());
+        }
+    }
+
+    fn finish(&mut self, ok: bool, text: &str) {
+        self.doing = Doing::Nothing;
+        self.stopped = true;
+        self.calls.clear();
+        self.mood(if ok { "happy" } else { "sorry" });
+        let ran = self.ran;
+        self.tell("done", json::object().text("text", text.trim()).with("ok", Value::Bool(ok)).with("ran", json::num(ran)));
+    }
+
+    // From Claude Code
+
+    pub fn line(&mut self, line: &str) {
+        let said = wire::read(line);
+        let stale = self.owed > 0 || !self.active;
+        match said {
+            Said::Ready => {
+                self.up = true;
+                self.deaths = 0;
+                self.tell("ready", json::object().text("model", prompt::MODEL));
+                if self.waiting {
+                    self.see(See::Ask, 0, 0);
+                }
+            }
+            Said::Answer(line) => self.out.push(Out::Line(line)),
+            Said::Call { reply, tool, name, input } => {
+                if stale {
+                    self.out.push(Out::Line(wire::result(&reply, "The user stopped this.", &[], true)));
+                } else {
+                    self.called(reply, tool, name, input);
+                }
+            }
+            Said::Ends { ok, text } => self.ended(ok, &text),
+            _ if stale => {}
+            Said::Begins { reads } => {
+                self.reads = reads;
+                self.said.clear();
+            }
+            Said::Text(more) => {
+                self.said.push_str(&more);
+                let said = self.said.clone();
+                self.tell("say", json::object().text("text", &said));
+            }
+            Said::ToolBegins { tool, name } => {
+                self.mood("working");
+                self.calls.push(Call::new(self.turn, tool, name));
+            }
+            Said::ToolGrows(more) => {
+                if let Some(call) = self.calls.last_mut() {
+                    if call.name.as_str() == "act" && call.reply.is_none() {
+                        call.reader.grow(&more);
+                        while let Some(v) = call.reader.next() {
+                            call.steps.push(Step::read(&v));
+                        }
+                    }
+                }
+                self.advance();
+            }
+            Said::Nothing => {}
+        }
+    }
+
+    /// The call is complete. Steps that were read while it was written are not read again.
+    fn called(&mut self, reply: Reply, tool: String, name: String, input: Value) {
+        let known = self.calls.iter().any(|c| c.reply.is_none() && c.name == name && (c.tool == tool || tool.is_empty()));
+        if !known {
+            self.calls.push(Call::new(self.turn, tool.clone(), name.clone()));
+        }
+        for call in self.calls.iter_mut() {
+            if call.reply.is_some() || call.name != name || !(call.tool == tool || tool.is_empty()) {
+                continue;
+            }
+            for v in input.get("steps").list().iter().skip(call.steps.len()) {
+                call.steps.push(Step::read(v));
+            }
+            call.reply = Some(reply);
+            call.input = input;
+            break;
+        }
+        self.advance();
+    }
+
+    fn ended(&mut self, ok: bool, text: &str) {
+        if self.owed > 0 {
+            self.owed -= 1;
+            return;
+        }
+        if !self.active {
+            return;
+        }
+        self.active = false;
+        let lower = text.to_lowercase();
+        if !ok && (lower.contains("/login") || lower.contains("authenticat") || lower.contains("oauth")) {
+            self.finish(false, "Claude Code needs you to sign in.");
+            self.tell("signin", json::object());
+            return;
+        }
+        let said = if text.is_empty() { self.said.clone() } else { String::from(text) };
+        let said = if said.is_empty() && !ok { String::from("Something went wrong with Claude Code. Please ask again.") } else { said };
+        self.finish(ok, &said);
+        if self.reads > LONG_SESSION {
+            self.notes.push(format!("(Earlier the user asked \"{}\" and you said \"{}\".)", words::clip(&self.asked, 300), words::clip(&said, 300)));
+            self.fresh();
+        }
+    }
+}
+
+fn target<'a>(screen: &'a Screen, id: Option<u64>, at: Option<(f64, f64)>) -> Option<&'a Thing> {
+    match (id, at) {
+        (Some(id), _) => screen.find(id),
+        (None, Some((x, y))) => {
+            let (x, y) = screen.point(x, y);
+            screen.under(x, y)
+        }
+        _ => None,
+    }
+}
+
+/// A place on the screen, and the control that is there if the list named one.
+fn spot(screen: &Screen, id: Option<u64>, at: Option<(f64, f64)>) -> Option<(f64, f64, Option<u64>)> {
+    match (id, at) {
+        (Some(id), _) => {
+            let t = screen.find(id)?;
+            let (x, y) = screen.middle(t);
+            Some((x, y, Some(t.node)))
+        }
+        (None, Some((x, y))) => {
+            let (x, y) = screen.point(x, y);
+            Some((x, y, None))
+        }
+        _ => None,
+    }
+}
+
+/// How long the Mac needs to show what the last step did, in milliseconds.
+fn settle(call: &Call) -> u64 {
+    let last = match call.steps.get(call.next.saturating_sub(1)) {
+        Some(Ok(s)) => s.verb,
+        _ => return 0,
+    };
+    match last {
+        Verb::Type | Verb::Wait => 40,
+        Verb::OpenUrl => 450,
+        Verb::OpenApp | Verb::Hover => 200,
+        _ => 90,
+    }
+}
+
+fn verb(v: Verb) -> &'static str {
+    match v {
+        Verb::Click => "click",
+        Verb::DoubleClick => "double_click",
+        Verb::RightClick => "right_click",
+        Verb::Hover => "hover",
+        Verb::Choose => "choose",
+        Verb::Drag => "drag",
+        Verb::Type => "type",
+        Verb::Key => "key",
+        Verb::Scroll => "scroll",
+        Verb::Menu => "menu",
+        Verb::OpenApp => "open_app",
+        Verb::OpenUrl => "open_url",
+        Verb::Wait => "wait",
+    }
+}
+
+/// The step in a few words, for the person.
+fn label(step: &Step, name: &str) -> String {
+    let name = words::clip(name, 32);
+    let on = |verb: &str| if name.is_empty() { String::from(verb) } else { format!("{} {}", verb, name) };
+    match step.verb {
+        Verb::Click => on("Click"),
+        Verb::DoubleClick => on("Double-click"),
+        Verb::RightClick => on("Right-click"),
+        Verb::Hover => on("Point at"),
+        Verb::Choose => format!("Choose {}", words::clip(&step.text, 32)),
+        Verb::Drag => on("Drag"),
+        Verb::Type => format!("Type “{}”", words::clip(&step.text, 28)),
+        Verb::Key => match Keys::read(&step.text) {
+            Some(k) => format!("Press {}", k.show()),
+            None => String::from("Press a key"),
+        },
+        Verb::Scroll => String::from(if step.amount < 0.0 { "Scroll up" } else { "Scroll down" }),
+        Verb::Menu => words::clip(&step.text, 40),
+        Verb::OpenApp => format!("Open {}", words::clip(&step.text, 32)),
+        Verb::OpenUrl => format!("Open {}", words::clip(site(&step.text), 32)),
+        Verb::Wait => String::from("Wait a moment"),
+    }
+}
+
+fn site(url: &str) -> &str {
+    let rest = match url.split("://").nth(1) {
+        Some(r) => r,
+        None => url,
+    };
+    match rest.split('/').next() {
+        Some(host) => host,
+        None => rest,
+    }
+}

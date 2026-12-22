@@ -1,0 +1,400 @@
+//! JSON, read and written as values.
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+    List(Vec<Value>),
+    Map(Vec<(String, Value)>),
+}
+
+impl Value {
+    /// The member `name`, or null.
+    pub fn get(&self, name: &str) -> &Value {
+        if let Value::Map(all) = self {
+            for (k, v) in all.iter() {
+                if k.as_str() == name {
+                    return v;
+                }
+            }
+        }
+        &Value::Null
+    }
+
+    pub fn str(&self) -> &str {
+        match self {
+            Value::Str(s) => s.as_str(),
+            _ => "",
+        }
+    }
+
+    pub fn num(&self) -> Option<f64> {
+        match self {
+            Value::Num(n) => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub fn uint(&self) -> Option<u64> {
+        match self {
+            Value::Num(n) if *n >= 0.0 && *n < 9.0e15 => Some(*n as u64),
+            _ => None,
+        }
+    }
+
+    pub fn is_true(&self) -> bool {
+        match self {
+            Value::Bool(b) => *b,
+            _ => false,
+        }
+    }
+
+    pub fn is_null(&self) -> bool {
+        match self {
+            Value::Null => true,
+            _ => false,
+        }
+    }
+
+    pub fn list(&self) -> &[Value] {
+        match self {
+            Value::List(all) => all.as_slice(),
+            _ => &[],
+        }
+    }
+}
+
+pub fn text(s: &str) -> Value {
+    Value::Str(String::from(s))
+}
+
+pub fn num(n: u64) -> Value {
+    Value::Num(n as f64)
+}
+
+/// Builds an object, one member at a time.
+pub struct Object {
+    all: Vec<(String, Value)>,
+}
+
+pub fn object() -> Object {
+    Object { all: Vec::new() }
+}
+
+impl Object {
+    pub fn with(mut self, name: &str, value: Value) -> Object {
+        self.all.push((String::from(name), value));
+        self
+    }
+
+    pub fn text(self, name: &str, value: &str) -> Object {
+        self.with(name, text(value))
+    }
+
+    pub fn end(self) -> Value {
+        Value::Map(self.all)
+    }
+}
+
+pub fn write(v: &Value) -> String {
+    let mut out = String::new();
+    put(v, &mut out);
+    out
+}
+
+fn put(v: &Value, out: &mut String) {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Num(n) => number(*n, out),
+        Value::Str(s) => quote(s.as_str(), out),
+        Value::List(all) => {
+            out.push('[');
+            let mut first = true;
+            for v in all.iter() {
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                put(v, out);
+            }
+            out.push(']');
+        }
+        Value::Map(all) => {
+            out.push('{');
+            let mut first = true;
+            for (k, v) in all.iter() {
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                quote(k.as_str(), out);
+                out.push(':');
+                put(v, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// Whole numbers exactly, others to a hundredth: every fraction here is a point on a screen.
+fn number(n: f64, out: &mut String) {
+    if !(n > -9.0e15 && n < 9.0e15) {
+        out.push('0');
+        return;
+    }
+    let size = if n < 0.0 { -n } else { n };
+    let whole = size as u64;
+    let cents = ((size - whole as f64) * 100.0) as u64;
+    if n < 0.0 && (whole > 0 || cents > 0) {
+        out.push('-');
+    }
+    out.push_str(&format!("{}", whole));
+    if cents > 0 {
+        out.push_str(&format!(".{:02}", cents));
+    }
+}
+
+fn quote(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 32 || c == '\u{2028}' || c == '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+pub fn parse(source: &str) -> Option<Value> {
+    let mut p = Parser { b: source.as_bytes(), at: 0 };
+    let v = p.value(0)?;
+    p.space();
+    if p.at == p.b.len() { Some(v) } else { None }
+}
+
+struct Parser<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn peek(&self) -> u8 {
+        match self.b.get(self.at) {
+            Some(c) => *c,
+            None => 0,
+        }
+    }
+
+    fn space(&mut self) {
+        while self.at < self.b.len() && matches!(self.peek(), b' ' | b'\n' | b'\r' | b'\t') {
+            self.at += 1;
+        }
+    }
+
+    fn eat(&mut self, c: u8) -> bool {
+        self.space();
+        let hit = self.at < self.b.len() && self.peek() == c;
+        if hit {
+            self.at += 1;
+        }
+        hit
+    }
+
+    fn word(&mut self, w: &str, v: Value) -> Option<Value> {
+        for c in w.as_bytes().iter() {
+            if self.at >= self.b.len() || self.peek() != *c {
+                return None;
+            }
+            self.at += 1;
+        }
+        Some(v)
+    }
+
+    fn value(&mut self, depth: u32) -> Option<Value> {
+        self.space();
+        if depth > 48 {
+            return None;
+        }
+        match self.peek() {
+            b'n' => self.word("null", Value::Null),
+            b't' => self.word("true", Value::Bool(true)),
+            b'f' => self.word("false", Value::Bool(false)),
+            b'"' => Some(Value::Str(self.string()?)),
+            b'[' => self.items(depth),
+            b'{' => self.members(depth),
+            _ => self.digits(),
+        }
+    }
+
+    fn items(&mut self, depth: u32) -> Option<Value> {
+        self.at += 1;
+        let mut all: Vec<Value> = Vec::new();
+        if self.eat(b']') {
+            return Some(Value::List(all));
+        }
+        loop {
+            all.push(self.value(depth + 1)?);
+            if self.eat(b']') {
+                return Some(Value::List(all));
+            }
+            if !self.eat(b',') {
+                return None;
+            }
+        }
+    }
+
+    fn members(&mut self, depth: u32) -> Option<Value> {
+        self.at += 1;
+        let mut all: Vec<(String, Value)> = Vec::new();
+        if self.eat(b'}') {
+            return Some(Value::Map(all));
+        }
+        loop {
+            self.space();
+            if self.peek() != b'"' {
+                return None;
+            }
+            let name = self.string()?;
+            if !self.eat(b':') {
+                return None;
+            }
+            let v = self.value(depth + 1)?;
+            all.push((name, v));
+            if self.eat(b'}') {
+                return Some(Value::Map(all));
+            }
+            if !self.eat(b',') {
+                return None;
+            }
+        }
+    }
+
+    fn digits(&mut self) -> Option<Value> {
+        let start = self.at;
+        let minus = self.peek() == b'-';
+        if minus {
+            self.at += 1;
+        }
+        let mut n: f64 = 0.0;
+        let mut any = false;
+        while self.peek().is_ascii_digit() {
+            n = n * 10.0 + (self.peek() - b'0') as f64;
+            any = true;
+            self.at += 1;
+        }
+        if self.peek() == b'.' {
+            self.at += 1;
+            let mut unit: f64 = 0.1;
+            while self.peek().is_ascii_digit() {
+                n += unit * (self.peek() - b'0') as f64;
+                unit /= 10.0;
+                self.at += 1;
+            }
+        }
+        if any && matches!(self.peek(), b'e' | b'E') {
+            self.at += 1;
+            let down = self.peek() == b'-';
+            if matches!(self.peek(), b'-' | b'+') {
+                self.at += 1;
+            }
+            let mut power: u32 = 0;
+            while self.peek().is_ascii_digit() {
+                power = power.saturating_mul(10).saturating_add((self.peek() - b'0') as u32);
+                self.at += 1;
+            }
+            let mut left = if power > 400 { 400 } else { power };
+            while left > 0 {
+                n = if down { n / 10.0 } else { n * 10.0 };
+                left -= 1;
+            }
+        }
+        if any && self.at > start { Some(Value::Num(if minus { -n } else { n })) } else { None }
+    }
+
+    fn string(&mut self) -> Option<String> {
+        self.at += 1;
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            if self.at >= self.b.len() {
+                return None;
+            }
+            let c = self.peek();
+            self.at += 1;
+            if c == b'"' {
+                return String::from_utf8(out).ok();
+            }
+            if c != b'\\' {
+                out.push(c);
+                continue;
+            }
+            let e = self.peek();
+            self.at += 1;
+            match e {
+                b'n' => out.push(b'\n'),
+                b't' => out.push(b'\t'),
+                b'r' => out.push(b'\r'),
+                b'b' => out.push(8),
+                b'f' => out.push(12),
+                b'u' => {
+                    let c = self.escape()?;
+                    let mut s = String::new();
+                    s.push(c);
+                    for b in s.as_bytes().iter() {
+                        out.push(*b);
+                    }
+                }
+                b'"' | b'\\' | b'/' => out.push(e),
+                _ => return None,
+            }
+        }
+    }
+
+    /// The character of a `\u` escape. Half of a surrogate pair becomes the replacement mark.
+    fn escape(&mut self) -> Option<char> {
+        let mut code = self.hex()?;
+        if code >= 0xD800 && code < 0xDC00 && self.peek() == b'\\' {
+            let back = self.at;
+            self.at += 1;
+            if self.peek() == b'u' {
+                self.at += 1;
+                let low = self.hex()?;
+                if low >= 0xDC00 && low < 0xE000 {
+                    code = 0x10000 + (code - 0xD800) * 1024 + (low - 0xDC00);
+                } else {
+                    self.at = back;
+                }
+            } else {
+                self.at = back;
+            }
+        }
+        match char::from_u32(code) {
+            Some(c) => Some(c),
+            None => Some('\u{FFFD}'),
+        }
+    }
+
+    fn hex(&mut self) -> Option<u32> {
+        let mut code: u32 = 0;
+        for _ in 0..4 {
+            let d = match self.peek() {
+                c @ b'0'..=b'9' => c - b'0',
+                c @ b'a'..=b'f' => c - b'a' + 10,
+                c @ b'A'..=b'F' => c - b'A' + 10,
+                _ => return None,
+            };
+            code = code * 16 + d as u32;
+            self.at += 1;
+        }
+        Some(code)
+    }
+}
