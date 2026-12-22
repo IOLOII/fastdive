@@ -1,0 +1,9 @@
+# Fastdive
+
+> A free, open source companion for the Mac by Velofy. You talk, and it looks at the screen and does what you said, through the Claude Code that you already have, with Sonnet 5.6. It asks before it sends, pays or deletes.
+
+- Site: https://fastdive.velofy.co/
+- Source: https://github.com/velofy/fastdive (Apache 2.0)
+- Mac: https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg (macOS 26 or later, Apple silicon, not notarised by Apple)
+- Needs: Claude Code with your own sign-in; the microphone, Accessibility and Screen Recording permissions
+- Privacy: speech becomes text on the Mac. A picture of the screen and the names of its controls go to Claude through your own Claude Code. Velofy gets nothing.
