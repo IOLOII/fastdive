@@ -241,7 +241,8 @@ final class Ink {
         // There is one sheet, and it is on the display that is worked on.
         if display != self.display { (drawings, queue) = ([], []) }
         self.display = display
-        var pen = Pen(time: max(Self.now + 0.12, drawings.last?.end ?? 0), place: drawings.last?.strokes.last?.way.last)
+        // Claude thinks faster than a hand writes, so the pen hurries when much is waiting for it.
+        var pen = Pen(time: max(Self.now + 0.12, drawings.last?.end ?? 0), place: drawings.last?.strokes.last?.way.last, hurry: min(1 + left, 4))
         let color = Self.colors[c.color ?? ""] ?? Self.colors["red"]!
         let points = c.points ?? false
         var new: [Drawing] = []
@@ -316,9 +317,12 @@ final class Ink {
     private struct Pen {
         var time: TimeInterval
         var place: CGPoint?
+        /// How many times faster than usual.
+        let hurry: Double
 
         private mutating func go(_ shape: Stroke.Shape, _ way: [CGPoint], seconds: Double) -> Stroke {
-            if let place { time += Glide(from: place, to: way[0]).seconds * 0.8 }
+            let seconds = seconds / hurry
+            if let place { time += Glide(from: place, to: way[0]).seconds * 0.8 / hurry }
             defer { (time, place) = (time + seconds, way.last) }
             return Stroke(shape: shape, way: way, start: time, end: time + seconds)
         }
