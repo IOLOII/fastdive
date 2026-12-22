@@ -19,7 +19,7 @@ public enum Brain: String, CaseIterable, Sendable {
         switch self {
         case .code: "Your words and a picture of the screen go to Anthropic, through your own Claude account."
         case .claude: "Your words and a picture of the screen go to Anthropic, with your own key. You pay Anthropic for what you use."
-        case .gemini: "Your words and a picture of the screen go to Google, with your own key. With a free key, Google may use them, and people there may see them."
+        case .gemini: "New, and not tried much yet. Your words and a picture of the screen go to Google, with your own key. With a free key, Google may use them, and people there may see them."
         }
     }
 
