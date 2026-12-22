@@ -15,10 +15,10 @@ struct Mascot: View {
                 // It looks up when it hears somebody, also when that is not for it.
                 let mood = dive.mood == .calm && dive.voice.live ? .listening : dive.mood
                 let pose = dive.face.pose(at: time.date.timeIntervalSinceReferenceDate, mood: mood, look: look(), voice: dive.voice.level)
-                context.withCGContext { Ball.draw(pose, in: $0, center: CGPoint(x: size.width / 2, y: size.height / 2), radius: size.height * 0.36) }
+                context.withCGContext { Arrow.draw(pose, in: $0, center: CGPoint(x: size.width / 2, y: size.height / 2), size: size.height * 0.36) }
             }
         }
-        // The room around the ball is for its shadow.
+        // The room around it is for its shadow.
         .frame(width: height / 0.72, height: height / 0.72)
         .accessibilityElement()
         .accessibilityLabel("Fastdive")
@@ -38,7 +38,7 @@ struct Caption: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(Color(cgColor: Ball.ink), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .background(Color(cgColor: Arrow.ink), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
@@ -110,7 +110,7 @@ struct QuestionView: View {
         .foregroundStyle(.white)
         .padding(20)
         .frame(width: 330)
-        .background(Color(cgColor: Ball.ink), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(Color(cgColor: Arrow.ink), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
         .padding(36)
@@ -120,7 +120,7 @@ struct QuestionView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .foregroundStyle(filled ? Color(cgColor: Ball.ink) : .white)
+                .foregroundStyle(filled ? Color(cgColor: Arrow.ink) : .white)
                 .frame(maxWidth: .infinity, minHeight: 38)
                 .background(filled ? .white : .white.opacity(0.13), in: .capsule)
                 .contentShape(.capsule)
@@ -140,7 +140,7 @@ struct MarksView: View {
                 let shape = RoundedRectangle(cornerRadius: min(15, ring.height / 2), style: .continuous)
                 let below = ring.maxY + 50 < room.size.height
                 // White inside dark, so that it shows on any window.
-                shape.stroke(Color(cgColor: Ball.ink), lineWidth: 7)
+                shape.stroke(Color(cgColor: Arrow.ink), lineWidth: 7)
                     .overlay(shape.stroke(.white, lineWidth: 3))
                     .shadow(color: .black.opacity(0.4), radius: 8)
                     .frame(width: ring.width, height: ring.height)

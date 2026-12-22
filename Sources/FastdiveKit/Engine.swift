@@ -115,10 +115,10 @@ public final class Face {
 
     public init() {}
 
-    public func pose(at time: TimeInterval, mood: Mood, look: CGPoint, voice: Double) -> FdPose {
+    public func pose(at time: TimeInterval, mood: Mood, look: CGPoint, voice: Double = 0, speech: Double = 0) -> FdPose {
         let dt = Float(min(max(time - last, 0.001), 0.05))
         last = time
-        return fd_face_step(core, dt, mood.rawValue, Float(look.x), Float(look.y), Float(voice))
+        return fd_face_step(core, dt, mood.rawValue, Float(look.x), Float(look.y), Float(voice), Float(speech))
     }
 }
 

@@ -144,8 +144,9 @@ fn the_face_is_steady() -> bool {
     let moods = [Mood::Thinking, Mood::Happy, Mood::Listening, Mood::Sorry, Mood::Working, Mood::Asking, Mood::Calm];
     for m in moods.iter() {
         for _ in 0..120 {
-            let p = f.step(0.05, *m, 5.0, -5.0, 1.0);
-            ok = ok && p.eyes > -0.4 && p.eyes < 1.6 && p.size > 0.5 && p.size < 1.4 && p.look_x < 1.4 && p.look_y > -1.4 && p.tilt < 1.0;
+            let p = f.step(0.05, *m, 5.0, -5.0, 1.0, 1.0);
+            ok = ok && p.eyes > -0.4 && p.eyes < 1.6 && p.size > 0.5 && p.size < 1.4 && p.look_x < 1.4 && p.look_y > -1.4 && p.tilt < 1.0
+                && p.mouth < 1.3 && p.color.iter().all(|c| *c >= 0.0 && *c <= 1.0);
         }
     }
     ok

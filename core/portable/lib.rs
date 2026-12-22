@@ -139,6 +139,11 @@ pub struct FdPose {
     look_y: f32,
     tilt: f32,
     size: f32,
+    smile: f32,
+    mouth: f32,
+    red: f32,
+    green: f32,
+    blue: f32,
 }
 
 #[no_mangle]
@@ -149,9 +154,10 @@ pub extern "C" fn fd_face_new() -> *mut face::Face {
 /// # Safety
 /// `f` came from `fd_face_new` and is used from one thread at a time.
 #[no_mangle]
-pub unsafe extern "C" fn fd_face_step(f: *mut face::Face, dt: f32, mood: u32, look_x: f32, look_y: f32, voice: f32) -> FdPose {
-    let p = (*f).step(dt, face::mood(mood), look_x, look_y, voice);
-    FdPose { eyes: p.eyes, joy: p.joy, look_x: p.look_x, look_y: p.look_y, tilt: p.tilt, size: p.size }
+pub unsafe extern "C" fn fd_face_step(f: *mut face::Face, dt: f32, mood: u32, look_x: f32, look_y: f32, voice: f32, speech: f32) -> FdPose {
+    let p = (*f).step(dt, face::mood(mood), look_x, look_y, voice, speech);
+    let [red, green, blue] = p.color;
+    FdPose { eyes: p.eyes, joy: p.joy, look_x: p.look_x, look_y: p.look_y, tilt: p.tilt, size: p.size, smile: p.smile, mouth: p.mouth, red, green, blue }
 }
 
 #[cfg(test)]

@@ -157,32 +157,32 @@ enum Icons {
         try! NSBitmapImageRep(cgImage: c.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
     }
 
-    /// Looking up and to one side.
-    static let pose = FdPose(eyes: 1, joy: 0, look_x: 0.8, look_y: -0.9, tilt: -0.34, size: 1)
-
     static func app(_ c: CGContext, _ s: CGFloat) {
         let tile = CGRect(x: s * 0.0977, y: s * 0.0977, width: s * 0.8046, height: s * 0.8046)
-        let shape = CGPath(roundedRect: tile, cornerWidth: s * 0.181, cornerHeight: s * 0.181, transform: nil)
         c.saveGState()
         c.setShadow(offset: CGSize(width: 0, height: -s * 0.012), blur: s * 0.024, color: CGColor(gray: 0, alpha: 0.35))
-        c.addPath(shape)
-        c.setFillColor(Ball.ink)
+        c.addPath(CGPath(roundedRect: tile, cornerWidth: s * 0.181, cornerHeight: s * 0.181, transform: nil))
+        c.setFillColor(Arrow.ink)
         c.fillPath()
         c.restoreGState()
-        c.addPath(shape)
-        c.clip()
-        Ball.draw(pose, in: c, center: CGPoint(x: s * 0.43, y: s * 0.625), radius: s * 0.40, shadow: false)
+        Arrow.draw(rest, in: c, center: CGPoint(x: s * 0.46, y: s * 0.505), size: s * 0.335, shadow: false)
     }
 
-    /// One colour, with the eyes cut out.
+    /// The face when nothing happens.
+    static let rest = {
+        let face = Face()
+        return (1...40).map { face.pose(at: Double($0) / 20, mood: .calm, look: .zero) }.last { $0.eyes > 0.98 }!
+    }()
+
+    /// One colour, with the face cut out.
     static func bar(_ c: CGContext, _ s: CGFloat) {
-        let radius = s * 0.44
+        c.translateBy(x: s * 0.44, y: s * 0.5)
+        c.scaleBy(x: s * 0.47, y: s * 0.47)
         c.setFillColor(CGColor(gray: 0, alpha: 1))
-        c.fillEllipse(in: CGRect(x: s / 2 - radius, y: s / 2 - radius, width: radius * 2, height: radius * 2))
-        c.translateBy(x: s / 2, y: s / 2)
-        c.scaleBy(x: radius, y: radius)
+        c.addPath(Arrow.body)
+        c.fillPath()
         c.setBlendMode(.clear)
-        c.addPath(Ball.eyes(FdPose(eyes: 1.1, joy: 0, look_x: 0.45, look_y: -0.45, tilt: -0.2, size: 1)))
+        c.addPath(Arrow.face(rest))
         c.fillPath()
     }
 

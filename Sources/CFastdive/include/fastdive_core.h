@@ -6,7 +6,7 @@
 typedef struct FdEngine FdEngine;
 typedef struct FdFace FdFace;
 typedef struct { double x, y; } FdPoint;
-typedef struct { float eyes, joy, look_x, look_y, tilt, size; } FdPose;
+typedef struct { float eyes, joy, look_x, look_y, tilt, size, smile, mouth, red, green, blue; } FdPose;
 
 FdEngine *fd_new(void);
 void fd_free(FdEngine *e);
@@ -19,4 +19,4 @@ int32_t fd_objects(const uint8_t *text, size_t len);
 uint64_t fd_glide_time(double x0, double y0, double x1, double y1);
 FdPoint fd_glide(double x0, double y0, double x1, double y1, double part);
 FdFace *fd_face_new(void);
-FdPose fd_face_step(FdFace *f, float dt, uint32_t mood, float look_x, float look_y, float voice);
+FdPose fd_face_step(FdFace *f, float dt, uint32_t mood, float look_x, float look_y, float voice, float speech);
