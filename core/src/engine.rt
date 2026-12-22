@@ -1,6 +1,7 @@
 //! Fastdive's mind: it takes in what the person asks, what the Mac shows and what Claude
 //! says, and gives out the next thing to do. It never waits and never touches the Mac itself.
 use crate::guard::{self, Here, Named};
+use crate::ink;
 use crate::json::{self, Object, Value};
 use crate::kernel;
 use crate::prompt;
@@ -52,7 +53,11 @@ struct Call {
     name: String,
     reader: Reader,
     steps: Vec<Result<Step, String>>,
+    /// What to draw, for the tools that draw.
+    items: Vec<Value>,
     next: usize,
+    /// Something of it is on the screen.
+    drew: bool,
     failed: Option<String>,
     /// Set when the call is complete.
     reply: Option<Reply>,
@@ -69,11 +74,22 @@ impl Call {
             name,
             reader: Reader::new(),
             steps: Vec::new(),
+            items: Vec::new(),
             next: 0,
+            drew: false,
             failed: None,
             reply: None,
             input: Value::Null,
             trusted: false,
+        }
+    }
+
+    /// Takes in the next part of the call's list.
+    fn add(&mut self, part: &Value) {
+        if self.name.as_str() == "act" {
+            self.steps.push(Step::read(part));
+        } else {
+            self.items.push(part.clone());
         }
     }
 }
@@ -112,6 +128,9 @@ pub struct Engine {
     /// Words that came with the steps and are on the screen, while Claude still compares them
     /// with what the steps did.
     promise: String,
+    /// There is a drawing on the screen, or something that `show` points at.
+    drawn: bool,
+    pointed: bool,
     ran: u64,
     reads: u64,
     /// What Claude should know with the next request.
@@ -145,6 +164,8 @@ impl Engine {
             typed: String::new(),
             said: String::new(),
             promise: String::new(),
+            drawn: false,
+            pointed: false,
             ran: 0,
             reads: 0,
             notes: Vec::new(),
@@ -194,6 +215,7 @@ impl Engine {
             "step" if current => self.stepped(v.get("ok").is_true(), v.get("why").str()),
             "answer" if current => self.answered(v.get("yes").is_true()),
             "did" => self.did(),
+            "wiped" => self.wiped(),
             _ => {}
         }
     }
@@ -266,6 +288,14 @@ impl Engine {
         self.typed.clear();
         self.ran = 0;
         self.tell("begin", json::object().with("show", Value::Bool(self.show)));
+        let wipes = (self.drawn || self.pointed) && quick::is_wipe(text);
+        self.pointed = false;
+        if wipes {
+            self.wipe();
+            self.wiped();
+            self.finish(true, "");
+            return;
+        }
         if !self.show && !careful {
             if let Some(step) = quick::read(text, &self.apps) {
                 self.mood("working");
@@ -341,7 +371,8 @@ impl Engine {
         let call = self.calls.remove(0);
         if let Some(to) = &call.reply {
             let (head, failed) = match (&call.failed, call.name.as_str()) {
-                (Some(why), _) => (format!("Step {} did not work: {}. The steps after it did not run.", call.next + 1, why), true),
+                (Some(why), "act") => (format!("Step {} did not work: {}. The steps after it did not run.", call.next + 1, why), true),
+                (Some(why), _) => (format!("This did not work: {}.", why), true),
                 (None, "act") => (String::from("Done."), false),
                 (None, _) => (String::new(), false),
             };
@@ -375,8 +406,9 @@ impl Engine {
                 self.see(See::After, settle, 0);
             }
             "act" => {}
+            "scribble" | "show" if call.next < call.items.len() => self.draw(),
             _ if !complete => {}
-            "show" => self.draw(),
+            "scribble" | "show" => self.put_down(),
             "look" => self.zoom(),
             _ => {
                 self.fail("there is no such tool");
@@ -632,58 +664,98 @@ impl Engine {
         self.advance();
     }
 
-    // Pointing
+    // Drawing
 
+    /// Hands the items that Claude has written so far to the app's pen. The pen has a queue, so
+    /// nothing here waits for it.
     fn draw(&mut self) {
-        let mut marks = Vec::new();
-        let mut wait = false;
-        if let (Some(call), Some(screen)) = (self.calls.first(), &self.screen) {
-            wait = call.input.get("wait").is_true();
-            for m in call.input.get("marks").list().iter() {
-                let at = match (m.get("x").num(), m.get("y").num()) {
-                    (Some(x), Some(y)) => Some((x, y)),
-                    _ => None,
-                };
-                let (x, y, w, h) = match target(screen, m.get("id").uint(), None) {
-                    Some(t) => (t.x, t.y, t.w, t.h),
-                    None => match spot(screen, None, at) {
-                        Some((x, y, _)) => (x - 18.0, y - 18.0, 36.0, 36.0),
-                        None => continue,
-                    },
-                };
-                marks.push(json::object()
-                    .with("x", Value::Num(x))
-                    .with("y", Value::Num(y))
-                    .with("w", Value::Num(w))
-                    .with("h", Value::Num(h))
-                    .text("text", &words::clip(m.get("text").str(), 90))
-                    .end());
+        let mut made = Vec::new();
+        if let (Some(call), Some(screen)) = (self.calls.first_mut(), &self.screen) {
+            // What `show` draws only points, and goes when the person has done it.
+            let points = call.name.as_str() == "show";
+            while let Some(item) = call.items.get(call.next) {
+                call.next += 1;
+                if item.get("kind").str() == "clear" {
+                    call.drew = true;
+                    made.push(None);
+                    continue;
+                }
+                match ink::draw(item, screen) {
+                    Ok(drawing) => {
+                        call.drew = true;
+                        made.push(Some((points, drawing.with("points", Value::Bool(points)))));
+                    }
+                    Err(why) => call.failed = Some(format!("item {}: {}", call.next, why)),
+                }
             }
         }
-        if marks.is_empty() {
-            self.fail("none of these marks is on the screen");
+        for drawing in made {
+            self.ran += 1;
+            match drawing {
+                Some((points, d)) => {
+                    self.pointed = self.pointed || points;
+                    self.drawn = self.drawn || !points;
+                    self.tell("draw", d);
+                }
+                None => self.wipe(),
+            }
+        }
+        self.advance();
+    }
+
+    /// The call is complete, and all of it is with the pen.
+    fn put_down(&mut self) {
+        let (drew, wait, say, failed) = match self.calls.first() {
+            Some(c) => (c.drew, c.input.get("wait").is_true(), words::clip(c.input.get("say").str(), 200), c.failed.clone()),
+            None => return,
+        };
+        if !drew {
+            if failed.is_none() {
+                self.fail("there was nothing to draw");
+            }
             self.see(See::Look, 0, 0);
             return;
         }
-        self.ran += 1;
-        self.tell("draw", json::object().with("marks", Value::List(marks)).with("wait", Value::Bool(wait)));
         if wait {
+            self.tell("lesson", json::object());
             self.mood("listening");
             self.doing = Doing::Watching;
-        } else {
-            let call = self.calls.remove(0);
-            if let Some(to) = &call.reply {
-                self.out.push(Out::Line(wire::result(to, "The marks are on the screen.", &[], false)));
-            }
-            self.advance();
+            return;
         }
+        let call = self.calls.remove(0);
+        if let Some(to) = &call.reply {
+            let words = match &failed {
+                Some(why) => format!("Not all of it could be drawn. {}.", why),
+                None => String::from("Drawn."),
+            };
+            self.out.push(Out::Line(wire::result(to, &words, &[], failed.is_some())));
+        }
+        if failed.is_none() && !say.is_empty() && self.calls.is_empty() {
+            // The drawing is the answer, so Claude's turn ends here. See `Said::Drew`.
+            self.said.clear();
+            self.tell("say", json::object().text("text", &say));
+            self.promise = say;
+        }
+        self.advance();
+    }
+
+    fn wipe(&mut self) {
+        self.drawn = false;
+        self.tell("wipe", json::object());
+    }
+
+    /// The person wiped the drawings, and Claude cannot see that.
+    fn wiped(&mut self) {
+        self.drawn = false;
+        self.notes.push(String::from("(The user wiped your drawings.)"));
     }
 
     /// The person clicked or pressed Return while Fastdive pointed at something.
     fn did(&mut self) {
         if matches!(self.doing, Doing::Watching) {
             self.doing = Doing::Nothing;
-            self.tell("draw", json::object().with("marks", Value::List(Vec::new())));
+            self.pointed = false;
+            self.tell("wipe", json::object().with("points", Value::Bool(true)));
             self.mood("thinking");
             self.see(See::After, 260, 0);
         }
@@ -744,6 +816,7 @@ impl Engine {
             }
         }
         if busy {
+            self.pointed = false;
             self.tell("halt", json::object());
         }
     }
@@ -785,6 +858,11 @@ impl Engine {
                 }
             }
             Said::Answer(line) => self.out.push(Out::Line(line)),
+            // With closing words that the person can read already, there is nothing left to say.
+            Said::Drew { request } => {
+                let over = !stale && !self.promise.is_empty();
+                self.out.push(Out::Line(wire::after(&request, over)));
+            }
             Said::Call { reply, tool, name, input } => {
                 if stale {
                     self.out.push(Out::Line(wire::result(&reply, "The user stopped this.", &[], true)));
@@ -813,10 +891,10 @@ impl Engine {
             }
             Said::ToolGrows(more) => {
                 if let Some(call) = self.calls.last_mut() {
-                    if call.name.as_str() == "act" && call.reply.is_none() {
+                    if matches!(call.name.as_str(), "act" | "scribble" | "show") && call.reply.is_none() {
                         call.reader.grow(&more);
                         while let Some(v) = call.reader.next() {
-                            call.steps.push(Step::read(&v));
+                            call.add(&v);
                         }
                     }
                 }
@@ -841,8 +919,13 @@ impl Engine {
             if call.reply.is_some() || call.name != name || !(call.tool == tool || tool.is_empty()) {
                 continue;
             }
-            for v in input.get("steps").list().iter().skip(call.steps.len()) {
-                call.steps.push(Step::read(v));
+            let list = match name.as_str() {
+                "act" => "steps",
+                "show" => "marks",
+                _ => "items",
+            };
+            for v in input.get(list).list().iter().skip(call.steps.len() + call.items.len()) {
+                call.add(v);
             }
             call.reply = Some(reply);
             call.input = input;

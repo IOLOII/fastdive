@@ -3,7 +3,7 @@
 //! Fastdive's tools live in this process. Claude Code asks for them over the same pipe, as
 //! MCP messages inside control requests, so there is no server and no port.
 use crate::base64;
-use crate::json::{self, Value};
+use crate::json::{self, Object, Value};
 
 /// What a line from Claude Code means to Fastdive.
 pub enum Said {
@@ -21,6 +21,8 @@ pub enum Said {
     Call { reply: Reply, tool: String, name: String, input: Value },
     /// Another MCP message, with the answer it gets.
     Answer(String),
+    /// Claude Code has the result of a scribble, and asks whether Claude goes on.
+    Drew { request: String },
     /// The turn is over.
     Ends { ok: bool, text: String },
     Nothing,
@@ -87,6 +89,9 @@ fn event(e: &Value) -> Said {
 fn request(v: &Value) -> Said {
     let id = v.get("request_id").str();
     let r = v.get("request");
+    if r.get("subtype").str() == "hook_callback" {
+        return Said::Drew { request: String::from(id) };
+    }
     if r.get("subtype").str() != "mcp_message" {
         return Said::Answer(refusal(id, "Fastdive does not do this"));
     }
@@ -148,20 +153,28 @@ fn refusal(id: &str, why: &str) -> String {
 
 const START: &str = "start";
 
-fn control(id: &str, subtype: &str) -> String {
-    json::write(&json::object()
-        .text("type", "control_request")
-        .text("request_id", id)
-        .with("request", json::object().text("subtype", subtype).end())
-        .end())
+fn control(id: &str, request: Object) -> String {
+    json::write(&json::object().text("type", "control_request").text("request_id", id).with("request", request.end()).end())
 }
 
+/// Opens the session. Claude Code will ask what to do after each scribble.
 pub fn start() -> String {
-    control(START, "initialize")
+    let after = json::object().text("matcher", "mcp__mac__scribble").with("hookCallbackIds", Value::List(vec![json::text("drew")])).end();
+    let hooks = json::object().with("PostToolUse", Value::List(vec![after])).end();
+    control(START, json::object().text("subtype", "initialize").with("hooks", hooks))
 }
 
 pub fn interrupt(turn: u64) -> String {
-    control(&format!("stop{}", turn), "interrupt")
+    control(&format!("stop{}", turn), json::object().text("subtype", "interrupt"))
+}
+
+/// Lets Claude go on after a scribble, or ends its turn there.
+pub fn after(request: &str, over: bool) -> String {
+    let what = if over { json::object().with("continue", Value::Bool(false)).text("stopReason", "done") } else { json::object() };
+    json::write(&json::object()
+        .text("type", "control_response")
+        .with("response", json::object().text("subtype", "success").text("request_id", request).with("response", what.end()).end())
+        .end())
 }
 
 /// A request from the person, with the screen.
@@ -200,7 +213,7 @@ pub fn result(to: &Reply, words: &str, picture: &[u8], failed: bool) -> String {
     respond(to, json::object().with("content", Value::List(parts)).with("isError", Value::Bool(failed)).end())
 }
 
-/// Cuts finished steps out of a tool call that Claude is still writing.
+/// Cuts finished steps and drawings out of a tool call that Claude is still writing.
 pub struct Reader {
     text: String,
     /// How far the text has been read, in bytes.
@@ -217,11 +230,11 @@ impl Reader {
         self.text.push_str(more);
     }
 
-    /// The next finished object of the `steps` list, if it is all there.
+    /// The next finished object of the call's list, if it is all there.
     pub fn next(&mut self) -> Option<Value> {
         let b = self.text.as_bytes();
         if !self.inside {
-            // The list is the only one in the call, so its bracket is the first.
+            // The list comes first in the call, so its bracket is the first.
             while self.at < b.len() && !self.inside {
                 self.inside = b[self.at] == b'[';
                 self.at += 1;

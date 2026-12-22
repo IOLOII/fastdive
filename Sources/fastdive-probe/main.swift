@@ -66,7 +66,7 @@ final class Probe {
         case "ask":
             log("asks: \(c.title ?? "") \(c.detail ?? "") (the probe says no)")
             engine.event("answer", ["n": c.n ?? 0, "yes": false])
-        case "draw": log("points at \(c.marks?.map { "\($0.text) \($0.rect)" } ?? [])")
+        case "draw": log("draws \(c.lines?.count ?? 0) lines \"\(c.text ?? "")\" at \(c.x ?? 0), \(c.y ?? 0)")
         case "done", "offline", "stopped", "signin":
             log("\(c.do): \(c.text ?? c.why ?? "")")
             session.stop()

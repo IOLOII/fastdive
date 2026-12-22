@@ -31,7 +31,10 @@ final class Stage: NSObject {
     private let dive: Dive
     private let companion = Panel(clicks: false)
     private let question = Panel(clicks: true)
-    private let marks = Panel(clicks: false)
+    /// The drawings, and the X that wipes them.
+    private let paper = Panel(clicks: false)
+    private let cross = Panel(clicks: true)
+    private var pointer: Any?
     private var view: NSHostingView<CompanionView>?
     private var link: CADisplayLink?
     /// The middle of the mascot, and how fast it moves.
@@ -51,7 +54,9 @@ final class Stage: NSObject {
         super.init()
         dive.onPhase = { [unowned self] _ in dive.phase != .idle || dive.resting ? appear() : leave() }
         dive.onQuestion = { [unowned self] in ask($0) }
-        dive.onMarks = { [unowned self] in draw($0) }
+        dive.ink.onChange = { [unowned self] in lay() }
+        paper.contentView = NSHostingView(rootView: InkView(ink: dive.ink))
+        cross.contentView = FirstClick(rootView: CrossView { dive.wipe() })
     }
 
     /// The screen that the person looks at: the one with the pointer.
@@ -101,6 +106,8 @@ final class Stage: NSObject {
     private var content: CompanionView {
         CompanionView(dive: dive, side: side) { [weak self] in
             guard let self else { return .zero }
+            // It watches the end of its line, or the pointer.
+            if self.pen != nil { return CGPoint(x: -0.8, y: -0.9) }
             let mouse = NSEvent.mouseLocation
             return CGPoint(x: (mouse.x - self.place.x) / 260, y: (self.place.y - mouse.y) / 260)
         }
@@ -115,15 +122,24 @@ final class Stage: NSObject {
         CGPoint(x: home.visibleFrame.maxX - 32, y: home.visibleFrame.minY + 32)
     }
 
+    /// The mascot's place when it touches a point of the drawings with its tip.
+    private func touching(_ p: CGPoint) -> CGPoint {
+        let size = CompanionView.small / 2
+        let at = Self.flip(CGRect(origin: p, size: .zero).offsetBy(dx: dive.ink.display.minX, dy: dive.ink.display.minY))
+        return CGPoint(x: at.minX - Arrow.tip.x * size, y: at.minY + Arrow.tip.y * size)
+    }
+
+    /// Where it is while it draws: its tip is the pen.
+    private var pen: CGPoint? {
+        dive.phase == .listening ? nil : dive.ink.tip(at: Date.timeIntervalSinceReferenceDate).map(touching)
+    }
+
     /// Where the mascot wants to be. It listens and thinks at the centre, works beside the
     /// pointer, and rests in a corner. Once it is done it stays put, so that its words can be read.
     private var goal: CGPoint? {
         if dive.phase == .idle { return corner }
-        if dive.phase == .listening || (!dive.acting && dive.marks.isEmpty && dive.mood == .thinking) { return CGPoint(x: home.frame.midX, y: home.frame.midY) }
-        if let mark = dive.marks.first {
-            let r = Self.flip(mark.rect.offsetBy(dx: dive.eyes.display.minX, dy: dive.eyes.display.minY))
-            return CGPoint(x: r.minX - 40, y: r.midY)
-        }
+        if dive.phase == .listening || (!dive.acting && !dive.drawn && dive.mood == .thinking) { return CGPoint(x: home.frame.midX, y: home.frame.midY) }
+        if let target = dive.ink.target { return touching(target) }
         guard dive.acting, dive.mood == .working || dive.mood == .thinking else { return nil }
         let mouse = NSEvent.mouseLocation
         return CGPoint(x: mouse.x + (side == .left ? -38 : 42), y: mouse.y - 30)
@@ -139,7 +155,12 @@ final class Stage: NSObject {
         let alpha = dive.question != nil ? 0 : near ? 0.12 : 1
         if companion.alphaValue != alpha { companion.alphaValue = alpha }
         let frame = (NSScreen.screens.first { $0.frame.contains(place) } ?? screen).frame
-        if let goal {
+        if let pen {
+            // It keeps up with the line, and has the line's speed when it lets go.
+            let part = 1 - exp(-dt * 48)
+            speed = CGPoint(x: (pen.x - place.x) * part / dt, y: (pen.y - place.y) * part / dt)
+            place = CGPoint(x: place.x + speed.x * dt, y: place.y + speed.y * dt)
+        } else if let goal {
             let to = CGPoint(x: min(max(goal.x, frame.minX + 26), frame.maxX - 26), y: min(max(goal.y, frame.minY + 26), frame.maxY - 50))
             speed.x += ((to.x - place.x) * 420 - speed.x * 36) * dt
             speed.y += ((to.y - place.y) * 420 - speed.y * 36) * dt
@@ -149,7 +170,7 @@ final class Stage: NSObject {
         }
         // The words need room.
         let edge = frame.maxX - CompanionView.reach - (side == .left ? 90 : 40)
-        let best: CompanionView.Side = dive.phase == .idle ? .left : !dive.acting && dive.marks.isEmpty ? .below : place.x > edge ? .left : .right
+        let best: CompanionView.Side = dive.phase == .idle ? .left : !dive.acting && dive.ink.target == nil ? .below : place.x > edge ? .left : .right
         if best != side {
             side = best
             view?.rootView = content
@@ -161,7 +182,7 @@ final class Stage: NSObject {
         }
     }
 
-    // MARK: The question and the marks
+    // MARK: The question and the drawings
 
     private func ask(_ q: Dive.Question?) {
         guard let q else { return question.orderOut(nil) }
@@ -172,13 +193,33 @@ final class Stage: NSObject {
         question.orderFrontRegardless()
     }
 
-    private func draw(_ all: [Command.Mark]) {
-        guard !all.isEmpty else { return marks.orderOut(nil) }
-        marks.contentView = NSHostingView(rootView: MarksView(marks: all))
-        marks.setFrame(Self.flip(dive.eyes.display), display: true)
-        marks.alphaValue = 0
-        marks.orderFrontRegardless()
-        marks.animator().alphaValue = 1
+    /// Puts the sheet with the drawings under the mascot, or takes it away.
+    private func lay() {
+        guard !dive.ink.isEmpty else {
+            pointer.map(NSEvent.removeMonitor)
+            pointer = nil
+            cross.orderOut(nil)
+            // The drawings fade first.
+            Task {
+                try? await Task.sleep(for: .seconds(0.25))
+                if dive.ink.isEmpty { paper.orderOut(nil) }
+            }
+            return
+        }
+        paper.setFrame(Self.flip(dive.ink.display), display: true)
+        if companion.isVisible { paper.order(.below, relativeTo: companion.windowNumber) } else { paper.orderFrontRegardless() }
+        if pointer == nil { pointer = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in self?.hover() } }
+    }
+
+    /// Shows the X while the pointer is near a drawing. The X stays where it came up.
+    private func hover() {
+        let mouse = NSEvent.mouseLocation, sheet = paper.frame
+        if cross.isVisible, cross.frame.insetBy(dx: -40, dy: -40).contains(mouse) { return }
+        guard !dive.ink.moving, let at = dive.ink.cross(near: CGPoint(x: mouse.x - sheet.minX, y: sheet.maxY - mouse.y)) else { return cross.orderOut(nil) }
+        let half = CrossView.size / 2
+        let x = min(max(sheet.minX + at.x, sheet.minX + half), sheet.maxX - half), y = min(max(sheet.maxY - at.y, sheet.minY + half), sheet.maxY - half)
+        cross.setFrame(NSRect(x: x - half, y: y - half, width: CrossView.size, height: CrossView.size), display: true)
+        cross.orderFrontRegardless()
     }
 
     /// Events count from the top of the first screen, and windows from its bottom.

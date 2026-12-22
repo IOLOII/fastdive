@@ -1,16 +1,16 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Notices when the person takes over. It looks at events only while Fastdive works, and
-/// keeps none of them.
+/// Notices when the person takes over. It looks at events only while Fastdive works or its
+/// drawings are on the screen, and keeps none of them.
 public final class Watch: @unchecked Sendable {
     public enum Mode {
         case off
-        /// Escape stops.
+        /// Only Escape counts.
         case escape
-        /// Escape, a click, a key, or a grab of the mouse during a step stops.
+        /// A click, a key, or a grab of the mouse during a step stops.
         case takeover
-        /// The person does what Fastdive points at. Escape stops.
+        /// The person does what Fastdive points at.
         case lesson
     }
 
@@ -40,6 +40,7 @@ public final class Watch: @unchecked Sendable {
     }
 
     public var onStop: (@MainActor () -> Void)?
+    public var onEscape: (@MainActor () -> Void)?
     public var onDid: (@MainActor () -> Void)?
 
     private let lock = NSLock()
@@ -69,7 +70,7 @@ public final class Watch: @unchecked Sendable {
         thread.start()
     }
 
-    /// Looks at one event. Only the Escape that stops Fastdive is kept from the app in front.
+    /// Looks at one event. Only the Escape that is for Fastdive is kept from the app in front.
     private func keeps(_ type: CGEventType, _ event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
@@ -85,7 +86,7 @@ public final class Watch: @unchecked Sendable {
         }
         if mode == .off { return true }
         if key == kVK_Escape {
-            tell(onStop)
+            tell(onEscape)
             return false
         }
         switch (mode, type) {

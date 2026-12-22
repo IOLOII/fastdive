@@ -16,6 +16,7 @@ int32_t fd_next(FdEngine *e, const uint8_t **out, size_t *len);
 int64_t fd_called(const uint8_t *text, size_t len);
 _Bool fd_asks(const uint8_t *text, size_t len);
 int32_t fd_objects(const uint8_t *text, size_t len);
+_Bool fd_wipes(const uint8_t *text, size_t len);
 uint64_t fd_glide_time(double x0, double y0, double x1, double y1);
 FdPoint fd_glide(double x0, double y0, double x1, double y1, double part);
 FdFace *fd_face_new(void);

@@ -40,12 +40,12 @@ pub fn called(text: &str) -> Option<usize> {
 
 /// Words that start a request.
 const VERBS: &[&str] = &[
-    "add", "answer", "archive", "attach", "book", "bookmark", "change", "check", "choose", "clear", "click", "close", "compose", "copy", "create", "cut",
-    "delete", "download", "drag", "draft", "duplicate", "edit", "email", "enable", "disable", "enter", "export", "fill", "find", "fix", "format", "highlight",
+    "add", "answer", "archive", "attach", "book", "bookmark", "change", "check", "choose", "circle", "clear", "click", "close", "compose", "copy", "create", "cut",
+    "delete", "download", "drag", "draft", "draw", "duplicate", "edit", "email", "enable", "disable", "enter", "erase", "export", "fill", "find", "fix", "format", "highlight",
     "import", "insert", "install", "launch", "mark", "maximize", "message", "minimize", "mute", "unmute", "move", "open", "paste", "pause", "pick", "play",
-    "press", "print", "quit", "read", "refresh", "remove", "rename", "replace", "reply", "resize", "save", "schedule", "scroll", "search", "select", "send",
-    "set", "show", "sort", "submit", "subscribe", "summarize", "summarise", "switch", "tap", "teach", "tick", "translate", "type", "undo", "untick",
-    "update", "upload", "write", "zoom",
+    "press", "print", "quit", "read", "refresh", "remove", "rename", "replace", "reply", "resize", "save", "schedule", "scribble", "scroll", "search", "select", "send",
+    "set", "show", "sketch", "sort", "submit", "subscribe", "summarize", "summarise", "switch", "tap", "teach", "tick", "translate", "type", "underline", "undo", "untick",
+    "update", "upload", "wipe", "write", "zoom",
 ];
 /// Pairs that start a request, though the first word alone says little.
 const PAIRS: &[(&str, &str)] = &[

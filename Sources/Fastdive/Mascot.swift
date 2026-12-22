@@ -54,13 +54,16 @@ struct CompanionView: View {
 
     static let size = CGSize(width: 780, height: 560)
     static let reach: CGFloat = 320
+    /// Its height while it works and draws.
+    static let small: CGFloat = 38
 
-    private var height: CGFloat { dive.phase == .idle ? 30 : dive.acting || !dive.marks.isEmpty ? 38 : dive.phase == .listening ? 88 : 62 }
+    private var height: CGFloat { dive.phase == .idle ? 30 : dive.acting || dive.drawn ? Self.small : dive.phase == .listening ? 88 : 62 }
 
     var body: some View {
         ZStack {
             Mascot(dive: dive, height: height, look: look)
-            if !dive.words.isEmpty {
+            // What it says waits for its hand.
+            if !dive.words.isEmpty, !dive.ink.moving {
                 Caption(text: dive.words, dim: dive.hinting)
                     .frame(width: Self.reach, height: 200, alignment: side == .below ? .top : side == .right ? .leading : .trailing)
                     .offset(offset)
@@ -126,30 +129,5 @@ struct QuestionView: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// Rings around the things that Fastdive points at.
-struct MarksView: View {
-    let marks: [Command.Mark]
-
-    var body: some View {
-        GeometryReader { room in
-            ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
-                let ring = mark.rect.insetBy(dx: -8, dy: -8)
-                let shape = RoundedRectangle(cornerRadius: min(15, ring.height / 2), style: .continuous)
-                let below = ring.maxY + 50 < room.size.height
-                // White inside dark, so that it shows on any window.
-                shape.stroke(Color(cgColor: Arrow.ink), lineWidth: 7)
-                    .overlay(shape.stroke(.white, lineWidth: 3))
-                    .shadow(color: .black.opacity(0.4), radius: 8)
-                    .frame(width: ring.width, height: ring.height)
-                    .position(x: ring.midX, y: ring.midY)
-                Caption(text: mark.text)
-                    .frame(width: 300)
-                    .position(x: min(max(ring.midX, 160), room.size.width - 160), y: below ? ring.maxY + 28 : ring.minY - 28)
-            }
-        }
-        .ignoresSafeArea()
     }
 }

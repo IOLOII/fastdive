@@ -3,12 +3,6 @@ import Foundation
 
 /// A command from the engine. Each kind uses some of the fields; see `core/src/engine.rt`.
 public struct Command: Decodable, Sendable {
-    public struct Mark: Decodable, Sendable, Hashable {
-        public let x, y, w, h: Double
-        public let text: String
-        public var rect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
-    }
-
     public let `do`: String
     public let n: Int?
     public let args: [String]?
@@ -17,14 +11,16 @@ public struct Command: Decodable, Sendable {
     public let hide: [String]?
     public let part: [Double]?
     public let node: Int?
-    public let x, y, x2, y2: Double?
+    public let x, y, x2, y2, w, h: Double?
     public let verb, label, text, key: String?
     public let cmd, ctrl, opt, shift, replace: Bool?
     public let amount: Double?
     public let title, detail: String?
     public let grave: Bool?
-    public let marks: [Mark]?
-    public let wait, show: Bool?
+    public let lines: [[Double]]?
+    public let side, color: String?
+    public let size: Double?
+    public let points, show: Bool?
     public let mood, why, model: String?
     public let ok: Bool?
     public let ran: Int?
@@ -96,6 +92,12 @@ public enum Name {
     public static func asks(_ text: String) -> Bool {
         var text = text
         return text.withUTF8 { fd_asks($0.baseAddress, $0.count) }
+    }
+
+    /// Whether the words only ask to wipe what is drawn.
+    public static func wipes(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { fd_wipes($0.baseAddress, $0.count) }
     }
 
     public enum Objection: Int32 { case none, correction, stop }

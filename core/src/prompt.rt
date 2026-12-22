@@ -21,6 +21,8 @@ Work fast:
 
 If you gave no say, finish with one short plain sentence, twelve words at most, unless they asked a question that needs more. No markdown. Say what is true: if you could not see that it worked, say so. If the request could mean two different things and guessing wrong would cost something, ask one short question instead of acting.
 
+scribble draws on the screen by hand, like a marker, in both modes. Use it when they ask you to draw, write, sketch, work out, mark or explain something on the screen. Put words and drawings where the picture is empty, and never over what they read. It stays until they wipe it, and later pictures do not show it.
+
 Two modes, given with each request:
 - do: use act.
 - show: the person wants to learn and does it themselves. act is off. Use show to point at one thing at a time, with a few words on what to do there, and wait set to true. You get the new screen when they have done it. Then point at the next thing, or finish.
@@ -52,6 +54,19 @@ const TOOLS: &str = r#"[
 "y":{"type":"number"},
 "text":{"type":"string","description":"what to do or see here, eight words at most"}}}},
 "wait":{"type":"boolean","description":"true: come back with the new screen after the person has done it"}}}},
+{"name":"scribble","description":"Draws by hand on top of the screen, in order. Touches nothing below.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","required":["items"],"additionalProperties":false,"properties":{"items":{"type":"array","items":{"type":"object","required":["kind"],"additionalProperties":false,"properties":{
+"kind":{"enum":["write","circle","underline","arrow","box","cross","path","lines","clear"],"description":"write: words in handwriting, x and y are their top left. circle, box, cross, underline: around, over or under a control, or from x,y to to_x,to_y. arrow: from there to to_id or to_x,to_y. path: one smooth curve through points. lines: straight from point to point. clear: wipes everything first"},
+"id":{"type":"integer","description":"number of the control in the latest list"},
+"x":{"type":"number"},
+"y":{"type":"number"},
+"to_id":{"type":"integer"},
+"to_x":{"type":"number","description":"write: lines wrap here"},
+"to_y":{"type":"number"},
+"points":{"type":"array","items":{"type":"number"},"description":"path and lines: x,y,x,y and so on"},
+"text":{"type":"string","description":"write: the words, with \n for a new line. Others: a short note beside it"},
+"size":{"type":"number","description":"height of a line of words, 28 if not given. A letter is about 0.45 of it wide"},
+"color":{"enum":["red","orange","yellow","green","blue","pink","white","black"]}}}},
+"say":{"type":"string","description":"after items, when the drawing finishes the request: your closing words, twelve at most, not what you wrote. Then your turn is over"}}}},
 {"name":"look","description":"Returns the screen again. With x, y, w and h it returns that part of the picture, enlarged, for small text.","_meta":{"anthropic/alwaysLoad":true},"inputSchema":{"type":"object","additionalProperties":false,"properties":{"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}}}}
 ]"#;
 
@@ -73,7 +88,7 @@ pub fn arguments() -> Value {
         "--model", MODEL,
         "--effort", "low",
         "--tools", "",
-        "--allowedTools", "mcp__mac__act,mcp__mac__show,mcp__mac__look",
+        "--allowedTools", "mcp__mac__act,mcp__mac__show,mcp__mac__scribble,mcp__mac__look",
         "--mcp-config", "{\"mcpServers\":{\"mac\":{\"type\":\"sdk\",\"name\":\"mac\"}}}",
         "--strict-mcp-config",
         "--setting-sources", "",
