@@ -12,9 +12,8 @@ struct Mascot: View {
         // At rest a few pictures a second are enough, and cost next to nothing.
         TimelineView(.animation(minimumInterval: dive.phase == .idle ? 1 / 10 : nil)) { time in
             Canvas { context, size in
-                // It looks up when it hears somebody, also when that is not for it. It is glad of a
-                // drawing when that is done.
-                let mood = dive.drawing ? .working : dive.mood == .calm && dive.voice.live ? .listening : dive.mood
+                // It looks up when it hears somebody, also when that is not for it.
+                let mood = dive.mood == .calm && dive.voice.live ? .listening : dive.mood
                 let pose = dive.face.pose(at: time.date.timeIntervalSinceReferenceDate, mood: mood, look: look(), voice: dive.voice.level)
                 context.withCGContext { Arrow.draw(pose, in: $0, center: CGPoint(x: size.width / 2, y: size.height / 2), size: size.height * 0.36) }
             }
