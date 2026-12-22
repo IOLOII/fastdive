@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func showSetup() {
         if setupWindow == nil {
+            NSApp.mainMenu = editing()
             let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Fastdive"
             w.titleVisibility = .hidden
@@ -57,11 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.delegate = self
-            w.contentViewController = NSHostingController(rootView: SetupView(dive: dive, setup: setup) { [unowned self, unowned w] in
+            let view = NSHostingController(rootView: SetupView(dive: dive, setup: setup) { [unowned self, unowned w] in
                 w.close()
                 NSApp.hide(nil)
                 dive.listen()
             })
+            // The window grows and shrinks with the field for a key.
+            view.sizingOptions = .preferredContentSize
+            w.contentViewController = view
             w.setContentSize(w.contentViewController!.view.fittingSize)
             w.center()
             setupWindow = w
@@ -72,6 +76,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func windowWillClose(_ note: Notification) { setup.close() }
+
+    /// This app has no menu bar, but Command-V in a text field works only with such a menu.
+    private func editing() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        return menu
+    }
 
     // MARK: Menus
 

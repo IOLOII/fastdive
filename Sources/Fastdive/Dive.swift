@@ -389,7 +389,7 @@ final class Dive {
             guard let means else { return }
             let new = brain.session(with: means) { [unowned self] in
                 link = .signedOut
-                if phase != .idle { onSetup?() }
+                if phase != .idle { setUp() }
             }
             new.onLine = { [unowned self] in engine.line($0) }
             new.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }

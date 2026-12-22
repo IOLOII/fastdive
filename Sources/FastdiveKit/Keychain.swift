@@ -1,13 +1,14 @@
 import Foundation
 import Security
 
-/// The person's keys, in the login keychain of this Mac and nowhere else.
+/// The person's keys, in the login keychain of this Mac and nowhere else. What is in there never
+/// goes to iCloud or to another device.
 public struct Keychain: Sendable {
     public static let own = Keychain(service: "co.velofy.fastdive")
     let service: String
 
     private func item(_ name: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: name, kSecAttrSynchronizable: false]
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: name]
     }
 
     /// macOS may ask the person first, so this is not for the main thread.
@@ -26,10 +27,7 @@ public struct Keychain: Sendable {
     @discardableResult
     public func save(_ key: String, as name: String) -> Bool {
         remove(name)
-        let new: [CFString: Any] = [
-            kSecValueData: Data(key.utf8), kSecAttrLabel: "Fastdive: \(name)",
-            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-        ]
+        let new: [CFString: Any] = [kSecValueData: Data(key.utf8), kSecAttrLabel: "Fastdive: \(name)"]
         return SecItemAdd(item(name).merging(new) { $1 } as CFDictionary, nil) == errSecSuccess
     }
 

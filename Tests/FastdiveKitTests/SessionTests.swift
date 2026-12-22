@@ -155,6 +155,16 @@ struct SessionTests {
     }
 
     @Test(arguments: Side.allCases)
+    func aFailedStepShowsTheScreen(_ side: Side) async throws {
+        let mock = try await Mock(side.says(calls: [click]), side.says("The button is gone."))
+        let play = Play(side, mock)
+        play.why = "it went away"
+        #expect(await play.finish("say hello")?.text == "The button is gone.")
+        let result = side.said(mock.requests[1]).last!
+        #expect(result.contains("Step 1 did not work: it went away") && result.contains("cGlj") && result.contains(#""is_error":false"#))
+    }
+
+    @Test(arguments: Side.allCases)
     func brokenArgumentsDoNotStopIt(_ side: Side) async throws {
         let mock = try await Mock(side.says(calls: [("act", #"{"steps":[{"do":"click","id":1},{"do":"ty"#)]), side.says("Clicked."))
         let play = Play(side, mock)

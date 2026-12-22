@@ -97,8 +97,8 @@ struct SetupView: View {
     let done: () -> Void
 
     var body: some View {
-        VStack(spacing: 22) {
-            Mascot(dive: dive, height: 96, look: Self.look)
+        VStack(spacing: 18) {
+            Mascot(dive: dive, height: 80, look: Self.look)
             VStack(spacing: 6) {
                 Text("Say it, and it’s done").font(.system(size: 22, weight: .bold, design: .rounded))
                 Text("Choose what Fastdive thinks with, and give it three permissions.")
@@ -149,9 +149,11 @@ struct SetupView: View {
                 ForEach(Brain.allCases, id: \.self) { Text($0.name) }
             }
             .pickerStyle(.segmented)
+            .buttonSizing(.flexible)
             .labelsHidden()
             detail(dive.brain.goes)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
     }
 
@@ -164,7 +166,7 @@ struct SetupView: View {
         case .checking, .starting:
             row(brain.name, "Connecting…", false) { ProgressView().controlSize(.small) }
         default:
-            let ask = dive.link == .signedOut ? "Your key does not work any more. Paste another one." : "Paste your key. It stays in the keychain of this Mac."
+            let ask = dive.link == .signedOut ? "Your key does not work any more. Paste another one." : "Paste your key. It stays in your keychain."
             row(brain.name, setup.problem ?? ask, false) {
                 if let page = brain.page { Link("Get a Key", destination: page) }
             }
@@ -223,8 +225,9 @@ struct SetupView: View {
                 title(name)
                 detail(more)
             }
+            .layoutPriority(1)
             Spacer(minLength: 8)
-            if !on || stays { action() }
+            if !on || stays { action().fixedSize() }
         }
         .padding(14)
     }

@@ -17,9 +17,9 @@ public enum Brain: String, CaseIterable, Sendable {
     /// Where the words and the picture of the screen go.
     public var goes: String {
         switch self {
-        case .code: "What you say and a picture of the screen go to Anthropic, through your own Claude account."
-        case .claude: "What you say and a picture of the screen go to Anthropic, with your own key. You pay Anthropic for what you use."
-        case .gemini: "What you say and a picture of the screen go to Google, with your own key. If the key is a free one, Google may use them for its products, and people there may see them."
+        case .code: "Your words and a picture of the screen go to Anthropic, through your own Claude account."
+        case .claude: "Your words and a picture of the screen go to Anthropic, with your own key. You pay Anthropic for what you use."
+        case .gemini: "Your words and a picture of the screen go to Google, with your own key. With a free key, Google may use them, and people there may see them."
         }
     }
 

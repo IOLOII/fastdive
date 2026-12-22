@@ -133,7 +133,7 @@ public enum Trouble: Error, Equatable, Sendable {
         switch self {
         case .key: "\(who) does not accept this key."
         case .shut: "\(who) does not let this key in. Its page tells you why."
-        case .money: "This key has no credit left at \(who). Add some on the page of the key."
+        case .money: "This key has no credit left. Add some where you made the key."
         case .model: "\(who) does not offer this model for your key."
         case .limit: "That was too much for \(who) at once. Wait a minute and ask again."
         case .day: "This key has used up what \(who) gives it for a day."

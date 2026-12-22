@@ -61,7 +61,7 @@ final class DirectSession: Session {
 
     /// Opens the connection with a question that costs nothing.
     func wake() {
-        guard !over, Date().timeIntervalSince(used) > 30 else { return }
+        guard !over, Date().timeIntervalSince(used) > 60 else { return }
         used = Date()
         channel.send(provider.request(provider.about, key: key)) { [weak self] answer in
             guard let self, provider.trouble(answer) == .key else { return }
@@ -101,7 +101,9 @@ final class DirectSession: Session {
             return
         case .call(let call):
             let failed = result["isError"].bool ?? true
-            results[call.id] = Call.Result(parts: result["content"].items.compactMap(Self.part), failed: failed)
+            let parts = result["content"].items.compactMap(Self.part)
+            // Claude takes only words in a result that is marked as failed. These words say it anyway.
+            results[call.id] = Call.Result(parts: parts, failed: failed && parts.count == 1)
             if !failed, let hook = hooks.first(where: { $0.tools.split(separator: "|").contains { $0 == call.name || $0.hasSuffix("__\(call.name)") } }) {
                 ask(.hook, ["subtype": "hook_callback", "callback_id": hook.id, "tool_use_id": .text(call.id), "input": ["hook_event_name": "PostToolUse"]])
             }

@@ -119,6 +119,8 @@ final class Play {
     private(set) var refused = 0
     /// Steps do not end by themselves.
     var slow = false
+    /// Why a step does not work.
+    var why: String?
     private var words = [String]()
 
     init(_ side: Side, _ mock: Mock) {
@@ -153,7 +155,7 @@ final class Play {
                 ]
                 engine.event("screen", Self.app.merging(["n": c.n!, "w": 1000, "h": 800, "pw": 500, "nodes": nodes]) { $1 }, picture: Data("picture \(times("see"))".utf8))
             case "where": engine.event("here", Self.app.merging(["n": c.n!]) { $1 })
-            case "step": if !slow { engine.event("step", ["n": c.n!, "ok": true]) }
+            case "step": if !slow { engine.event("step", ["n": c.n!, "ok": why == nil, "why": why ?? ""]) }
             default: break
             }
         }
