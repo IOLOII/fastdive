@@ -1,5 +1,5 @@
 /* What happens further down the page, when it comes into view. */
-import { $, all, fly, lend, move, over, pause, say, scribble, still, stop, trace, underline, wait } from './app.js'
+import { $, all, fly, lend, move, over, pause, say, scribble, still, stop, trace, underline, wait } from './app.js?v=3a3b663d'
 
 /** Calls `back` once, when `el` is well inside the window. */
 const enter = (el, back, threshold = .9) => {
@@ -68,7 +68,8 @@ key.addEventListener('click', () => { press(); stop() })
 enter(key, () => {
   const r = key.getBoundingClientRect()
   lend([innerWidth, r.top], async mine => {
-    say('Press Escape to stop me')
+    // A phone has no Escape, and no room for the words.
+    if (innerWidth > 640) say('Press Escape to stop me')
     await fly(mine, key, [1.5, .5], 600)
     await over(mine, 14000, t => {
       const r = key.getBoundingClientRect(), a = t * 2 * Math.PI * 9

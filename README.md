@@ -11,3 +11,4 @@ The site for [Fastdive](https://github.com/velofy/fastdive). Static HTML, CSS an
 - The first panel changes its colour with the mood of the mascot: petrol at rest, ochre when it listens, green when it thinks, aubergine when it is happy.
 - Without JavaScript, or for people who prefer less motion, everything is there and nothing moves by itself.
 - Fonts: Parkinsans and Commit Mono, both under the SIL Open Font License (`fonts/`).
+- `stamp.py` puts a version behind the address of each style and script, because the host lets browsers keep every file for ten minutes. Run it before each commit, or people who come back get the new page with the old styles.

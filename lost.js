@@ -1,5 +1,5 @@
-import { Arrow } from './arrow.js'
-import { Field } from './field.js'
+import { Arrow } from './arrow.js?v=4d235983'
+import { Field } from './field.js?v=b1cd5770'
 
 // The mascot looks around for the page.
 const $ = selector => document.querySelector(selector), root = document.documentElement
