@@ -1,4 +1,5 @@
 import AppKit
+import CFastdive
 import FastdiveKit
 import Observation
 
@@ -62,7 +63,7 @@ final class Dive {
 
     let voice = Voice()
     private let mouth: Mouth
-    @ObservationIgnored let face = Face()
+    @ObservationIgnored private let face = Face()
     @ObservationIgnored let eyes = Eyes()
     @ObservationIgnored private let engine = Engine()
     @ObservationIgnored private var session: Session?
@@ -163,6 +164,13 @@ final class Dive {
 
     /// How loud it speaks, from 0 to 1.
     var speaking: Double { mouth.level }
+
+    /// How the mascot looks right now. It looks up when it hears somebody, also when that is not
+    /// for it.
+    func pose(at time: TimeInterval, look: CGPoint) -> FdPose {
+        let mood = drawing ? .working : mood == .calm && voice.live ? .listening : mood
+        return face.pose(at: time, mood: mood, look: look, voice: voice.level, speech: speaking)
+    }
 
     private var allowed: Bool { Rights.hands && Rights.eyes && Voice.allowed }
 

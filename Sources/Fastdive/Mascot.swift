@@ -1,3 +1,4 @@
+import CFastdive
 import FastdiveKit
 import SwiftUI
 
@@ -5,16 +6,15 @@ import SwiftUI
 struct Mascot: View {
     let dive: Dive
     let height: CGFloat
+    var rest: Rest?
     /// Where to look, from -1 to 1 each way.
     var look: () -> CGPoint
 
     var body: some View {
-        // At rest a few pictures a second are enough, and cost next to nothing.
-        TimelineView(.animation(minimumInterval: dive.phase == .idle ? 1 / 10 : nil)) { time in
+        let resting = rest?.pose
+        TimelineView(.animation(minimumInterval: dive.phase == .idle ? 1 / 10 : nil, paused: resting != nil)) { time in
             Canvas { context, size in
-                // It looks up when it hears somebody, also when that is not for it.
-                let mood = dive.drawing ? .working : dive.mood == .calm && dive.voice.live ? .listening : dive.mood
-                let pose = dive.face.pose(at: time.date.timeIntervalSinceReferenceDate, mood: mood, look: look(), voice: dive.voice.level, speech: dive.speaking)
+                let pose = resting ?? dive.pose(at: time.date.timeIntervalSinceReferenceDate, look: look())
                 context.withCGContext { Arrow.draw(pose, in: $0, center: CGPoint(x: size.width / 2, y: size.height / 2), size: size.height * 0.36) }
             }
         }
@@ -22,6 +22,23 @@ struct Mascot: View {
         .frame(width: height / 0.72, height: height / 0.72)
         .accessibilityElement()
         .accessibilityLabel("Fastdive")
+    }
+}
+
+/// The mascot's pose while it rests. It changes only when there is something new to see, so
+/// that a mascot which sits still all day costs next to nothing.
+@MainActor
+@Observable
+final class Rest {
+    private(set) var pose: FdPose?
+
+    func take(_ new: FdPose) {
+        if let pose, pose.isLike(new) { return }
+        pose = new
+    }
+
+    func end() {
+        if pose != nil { pose = nil }
     }
 }
 
@@ -50,6 +67,7 @@ struct CompanionView: View {
 
     let dive: Dive
     let side: Side
+    let rest: Rest
     let look: () -> CGPoint
 
     static let size = CGSize(width: 780, height: 560)
@@ -61,7 +79,7 @@ struct CompanionView: View {
 
     var body: some View {
         ZStack {
-            Mascot(dive: dive, height: height, look: look)
+            Mascot(dive: dive, height: height, rest: rest, look: look)
             // What it says waits for its hand.
             if !dive.words.isEmpty, !dive.drawing {
                 Caption(text: dive.words, dim: dive.hinting)

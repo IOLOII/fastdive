@@ -162,6 +162,14 @@ public final class Face {
     }
 }
 
+extension FdPose {
+    /// Whether nobody could tell the two apart.
+    public func isLike(_ other: FdPose) -> Bool {
+        let parts: [KeyPath<FdPose, Float>] = [\.eyes, \.joy, \.look_x, \.look_y, \.tilt, \.size, \.smile, \.mouth, \.red, \.green, \.blue]
+        return parts.allSatisfy { abs(self[keyPath: $0] - other[keyPath: $0]) < 0.01 }
+    }
+}
+
 /// The pointer's way from one place to another.
 public struct Glide {
     let from, to: CGPoint

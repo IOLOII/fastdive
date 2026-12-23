@@ -48,8 +48,11 @@ final class Stage: NSObject {
     private var holds = false
     /// Seconds that it has sat still in its corner.
     private var still = 0.0
+    private let rest = Rest()
     private static let quick = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
     private static let calm = CAFrameRateRange(minimum: 5, maximum: 10, preferred: 8)
+    /// It hears somebody.
+    private static let awake = CAFrameRateRange(minimum: 24, maximum: 60, preferred: 30)
 
     init(_ dive: Dive) {
         self.dive = dive
@@ -93,6 +96,7 @@ final class Stage: NSObject {
     private func leave() {
         link?.invalidate()
         link = nil
+        rest.end()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             companion.animator().alphaValue = 0
@@ -106,13 +110,14 @@ final class Stage: NSObject {
     }
 
     private var content: CompanionView {
-        CompanionView(dive: dive, side: side) { [weak self] in
-            guard let self else { return .zero }
-            // It watches the end of its line, or the pointer.
-            if self.pen != nil { return CGPoint(x: -0.8, y: -0.9) }
-            let mouse = NSEvent.mouseLocation
-            return CGPoint(x: (mouse.x - self.place.x) / 260, y: (self.place.y - mouse.y) / 260)
-        }
+        CompanionView(dive: dive, side: side, rest: rest) { [weak self] in self?.look ?? .zero }
+    }
+
+    /// It watches the end of its line, or the pointer.
+    private var look: CGPoint {
+        if pen != nil { return CGPoint(x: -0.8, y: -0.9) }
+        let mouse = NSEvent.mouseLocation
+        return CGPoint(x: (mouse.x - place.x) / 260, y: (place.y - mouse.y) / 260)
     }
 
     private var origin: CGPoint {
@@ -183,8 +188,10 @@ final class Stage: NSObject {
         if companion.frame.origin != origin { companion.setFrameOrigin(origin) }
         if dive.phase == .idle, pen == nil, abs(speed.x) + abs(speed.y) < 1 {
             still += dt
-            if still > 0.5 { link.preferredFrameRateRange = Self.calm }
+            let rate = still < 0.5 ? Self.quick : dive.voice.live ? Self.awake : Self.calm
+            if link.preferredFrameRateRange != rate { link.preferredFrameRateRange = rate }
         }
+        if dive.phase == .idle, pen == nil { rest.take(dive.pose(at: Date.timeIntervalSinceReferenceDate, look: look)) } else { rest.end() }
     }
 
     // MARK: The question and the drawings
