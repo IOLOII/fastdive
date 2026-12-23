@@ -98,6 +98,8 @@ final class Dive {
     @ObservationIgnored private var sure = false
     /// It has started early on what is being said.
     @ObservationIgnored private var guessed = false
+    /// The words that may be all of the request.
+    @ObservationIgnored private var enough = ""
     /// When it began to wait for words, and what it said while it waits.
     @ObservationIgnored private var waiting = (since: Date.distantPast, hint: "")
     /// Nobody is there: the screen is locked or asleep.
@@ -383,6 +385,7 @@ final class Dive {
             prefix = before
         }
         let said = prefix + (Name.request(in: text) ?? text)
+        if letters(said) != enough { voice.pause = Voice.short }
         (words, hinting) = said.isEmpty ? ("I’m listening", true) : (said, false)
         if guessed { engine.event("heard", ["text": said]) }
     }
@@ -396,8 +399,12 @@ final class Dive {
         let said = prefix + (Name.request(in: text) ?? text)
         guard said.contains(" "), !Talk.isUnfinished(said), Talk.nod(said) == .none, !Talk.isHush(said) else { return }
         guessed = true
+        enough = letters(said)
         engine.event("guess", request(said))
     }
+
+    /// The live words and the second reading differ in commas and capitals.
+    private func letters(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
 
     private func request(_ text: String) -> [String: Any] {
         ["text": text, "show": show, "careful": careful, "cut": cut ?? ""]
@@ -580,6 +587,10 @@ final class Dive {
         case "begin":
             ink.wipe(points: true)
             watch.mode = c.show == true ? .escape : .takeover
+        case "enough":
+            // Nothing was started, so there may still be a guess when the person goes on.
+            guessed = false
+            voice.pause = Voice.shorter
         case "mood":
             mood = Self.moods[c.mood ?? ""] ?? .calm
         case "say":

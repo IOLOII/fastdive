@@ -2,7 +2,7 @@
 # Builds dist/Fastdive.app and dist/Fastdive-mac.dmg for Apple silicon.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=1.1.0
+version=1.2.0
 export MACOSX_DEPLOYMENT_TARGET=26.0
 app=dist/Fastdive.app
 [ -d dist ] && find dist -mindepth 1 -delete
@@ -26,7 +26,7 @@ cat > "$app/Contents/Info.plist" <<P
 <key>CFBundleIconFile</key><string>Fastdive</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>LSUIElement</key><true/>

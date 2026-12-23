@@ -69,6 +69,7 @@ Now say **"Fastdive, what is this?"**
 | Say | And it |
 | --- | --- |
 | "Fastdive, open my calendar" | does it. You can leave the name out when it's clear that you ask for something. |
+| "Click Save", "scroll down", "new tab" | does it at once, without a model. |
 | "And the second one?" | goes on with the conversation. |
 | "No, the small one" | changes course while it works. |
 | "Show me how to add a folder" | points at the next thing to press, and leaves the pressing to you. |

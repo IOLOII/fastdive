@@ -1,17 +1,25 @@
 //! Requests so plain that no model is needed. They run at once.
 use crate::name;
-use crate::step::{self, Step, Verb};
+use crate::screen::{Screen, Thing};
+use crate::step::{self, Keys, Step, Verb};
 
-/// The step for `ask`, if it is one of these. `apps` are the names of the installed apps.
-pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
-    let lower = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!')).to_lowercase();
+/// The request without its manners.
+fn bare(ask: &str) -> String {
+    let lower = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '।')).to_lowercase();
     let mut plain = lower.as_str();
-    for polite in ["please ", "can you ", "could you "].iter() {
+    for polite in ["please ", "can you ", "could you ", "please ", "just "].iter() {
         if let Some(rest) = plain.strip_prefix(*polite) {
             plain = rest;
         }
     }
-    let plain = plain.trim_end_matches(" please");
+    String::from(plain.trim_end_matches(" please").trim())
+}
+
+/// The step for `ask`, if it is one of these. It opens or scrolls, so it can do no harm.
+/// `apps` are the names of the installed apps.
+pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
+    let lower = bare(ask);
+    let plain = lower.as_str();
     match plain {
         "scroll down" => return Some(scroll(12.0)),
         "scroll up" => return Some(scroll(-12.0)),
@@ -34,14 +42,84 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
             return open(what.trim(), apps);
         }
     }
-    None
+    search(plain)
+}
+
+/// Sites that people open by their name.
+const SITES: &[(&str, &str)] = &[
+    ("youtube", "https://www.youtube.com"),
+    ("gmail", "https://mail.google.com"),
+    ("google", "https://www.google.com"),
+    ("google docs", "https://docs.google.com"),
+    ("google sheets", "https://sheets.google.com"),
+    ("google drive", "https://drive.google.com"),
+    ("google calendar", "https://calendar.google.com"),
+    ("google maps", "https://maps.google.com"),
+    ("google meet", "https://meet.google.com"),
+    ("github", "https://github.com"),
+    ("linkedin", "https://www.linkedin.com"),
+    ("twitter", "https://x.com"),
+    ("instagram", "https://www.instagram.com"),
+    ("facebook", "https://www.facebook.com"),
+    ("reddit", "https://www.reddit.com"),
+    ("wikipedia", "https://www.wikipedia.org"),
+    ("netflix", "https://www.netflix.com"),
+    ("whatsapp web", "https://web.whatsapp.com"),
+    ("chatgpt", "https://chatgpt.com"),
+    ("hacker news", "https://news.ycombinator.com"),
+    ("stack overflow", "https://stackoverflow.com"),
+];
+
+fn site(name: &str) -> Option<Step> {
+    let (_, url) = SITES.iter().find(|(n, _)| *n == name)?;
+    Some(Step::new(Verb::OpenUrl, url))
+}
+
+/// "Google the weather in Delhi" is a search on the web. "Search for it" may mean the app in front.
+fn search(plain: &str) -> Option<Step> {
+    // "Google Docs" is a name, and may be the answer to a question.
+    if site(plain).is_some() {
+        return None;
+    }
+    let mut what = "";
+    for start in ["google for ", "google ", "search google for ", "search the web for ", "search the internet for ", "search online for "].iter() {
+        if what.is_empty() {
+            what = plain.strip_prefix(*start).unwrap_or("");
+        }
+    }
+    for end in [" google karo", " google kar do", " google pe search karo", " google par search karo"].iter() {
+        if what.is_empty() {
+            what = plain.strip_suffix(*end).unwrap_or("");
+        }
+    }
+    let what = what.trim();
+    // "Google it" needs to know what "it" is, and a second verb is a second request.
+    if what.is_empty() || points(what) || what.contains(" and open ") || what.contains(" and click ") {
+        return None;
+    }
+    let mut url = String::from("https://www.google.com/search?q=");
+    for b in what.bytes() {
+        if b == b' ' {
+            url.push('+');
+        } else if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            url.push(b as char);
+        } else {
+            url.push_str(&format!("%{:02X}", b));
+        }
+    }
+    Some(Step::new(Verb::OpenUrl, &url))
+}
+
+/// Whether the words stand for something that was named before.
+fn points(what: &str) -> bool {
+    matches!(what, "it" | "this" | "that" | "here" | "there" | "them" | "these" | "those" | "on it" | "this one" | "that one" | "it again" | "again")
 }
 
 /// Opens an app or an address, if `what` is the name of one.
 fn open(what: &str, apps: &[String]) -> Option<Step> {
     let what = match what.strip_prefix("the ") {
         Some(rest) => rest,
-        None => what,
+        None => what.strip_prefix("my ").unwrap_or(what),
     };
     let what = match what.strip_suffix(" app") {
         Some(rest) => rest,
@@ -50,7 +128,221 @@ fn open(what: &str, apps: &[String]) -> Option<Step> {
     if let Some(app) = apps.iter().find(|a| same_app(&a.to_lowercase(), what)) {
         return Some(Step::new(Verb::OpenApp, app));
     }
+    if let Some(step) = site(what) {
+        return Some(step);
+    }
     step::address(what).map(|url| Step::new(Verb::OpenUrl, &url))
+}
+
+// With the screen in view
+
+/// The step for `ask`, if it only names a control that is there once, or keys that everybody
+/// knows. It is weighed like a step from Claude before it runs.
+pub fn on_screen(ask: &str, screen: &Screen) -> Option<Step> {
+    if screen.is_private() {
+        return None;
+    }
+    let lower = bare(ask);
+    let plain = lower.as_str();
+    if let Some(keys) = keys(plain, &screen.bundle) {
+        return Some(Step::new(Verb::Key, keys));
+    }
+    if let Some(what) = pressed(plain) {
+        if let Some(t) = named(what, screen) {
+            return Some(click(t));
+        }
+        return spoken(what).map(|keys| Step::new(Verb::Key, &keys));
+    }
+    if let Some((what, on)) = ticked(plain) {
+        let t = only(what.strip_prefix("the ").unwrap_or(what), &["checkbox"], screen)?;
+        // One that is set already needs words and not a click.
+        let is = if on { "off" } else { "on" };
+        return if t.value.as_str() == is { Some(click(t)) } else { None };
+    }
+    if let Some(what) = plain.strip_suffix(" tab") {
+        for verb in ["go to ", "open ", "switch to ", "show "].iter() {
+            if let Some(what) = what.strip_prefix(*verb) {
+                return only(what.strip_prefix("the ").unwrap_or(what), &["tab", "option"], screen).map(click);
+            }
+        }
+    }
+    let known = ["save", "save it", "save this", "save changes", "save karo", "save kar do", "next", "skip", "play", "pause", "back", "go back", "reload", "refresh", "log in", "sign in"];
+    if known.contains(&plain) {
+        let name = match plain {
+            "save it" | "save this" | "save karo" | "save kar do" => "save",
+            p => p,
+        };
+        return only(name, &["button"], screen).map(click);
+    }
+    None
+}
+
+fn click(t: &Thing) -> Step {
+    let mut s = Step::new(Verb::Click, "");
+    s.id = Some(t.id);
+    s
+}
+
+/// What to press, when the words begin or end like that.
+fn pressed(plain: &str) -> Option<&str> {
+    for verb in ["click on ", "click ", "press on ", "press ", "tap on ", "tap ", "hit ", "push "].iter() {
+        if let Some(what) = plain.strip_prefix(*verb) {
+            return Some(what.trim());
+        }
+    }
+    // In Hindi the verb comes last.
+    for verb in [" pe click karo", " par click karo", " pe click kar do", " par click kar do", " pe click kar", " par click kar", " click karo", " click kar do", " ko dabao", " dabao", " daba do",
+        " press karo", " press kar do"].iter()
+    {
+        if let Some(what) = plain.strip_suffix(*verb) {
+            return Some(what.trim());
+        }
+    }
+    None
+}
+
+/// What to tick, and whether it should be on.
+fn ticked(plain: &str) -> Option<(&str, bool)> {
+    for (verb, on) in [("tick ", true), ("check ", true), ("turn on ", true), ("switch on ", true), ("enable ", true), ("untick ", false), ("uncheck ", false), ("turn off ", false),
+        ("switch off ", false), ("disable ", false)].iter()
+    {
+        if let Some(what) = plain.strip_prefix(*verb) {
+            return Some((what.trim(), *on));
+        }
+    }
+    None
+}
+
+const ANY: &[&str] = &["button", "pop-up", "option", "field", "link", "tab", "checkbox", "menu", "item", "triangle", "row", "dock"];
+/// The controls that people call a button, a link or a box.
+fn kind(word: &str) -> &'static [&'static str] {
+    match word {
+        "button" => &["button", "pop-up"],
+        "link" => &["link"],
+        "tab" => &["tab", "option"],
+        "checkbox" => &["checkbox"],
+        "box" => &["checkbox", "field"],
+        "field" => &["field"],
+        "menu" => &["menu", "pop-up"],
+        "option" => &["option", "item"],
+        "icon" => ANY,
+        _ => &[],
+    }
+}
+
+/// The control that people mean with "the Save button".
+fn named<'a>(what: &str, screen: &'a Screen) -> Option<&'a Thing> {
+    let what = what.strip_prefix("the ").unwrap_or(what);
+    if points(what) {
+        return None;
+    }
+    if let Some((name, word)) = what.rsplit_once(' ') {
+        let roles = kind(word);
+        if !roles.is_empty() {
+            if let Some(t) = only(name, roles, screen) {
+                return Some(t);
+            }
+            if let Some(t) = only(name, ANY, screen) {
+                return Some(t);
+            }
+        }
+    }
+    only(what, ANY, screen)
+}
+
+/// The control with exactly this name, if there is one and no other, and it can be used.
+fn only<'a>(name: &str, roles: &[&str], screen: &'a Screen) -> Option<&'a Thing> {
+    let name = letters(name);
+    if name.chars().count() < 2 {
+        return None;
+    }
+    let mut found: Option<&'a Thing> = None;
+    for t in screen.things.iter() {
+        if roles.contains(&t.role) && letters(&t.name) == name {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(t);
+        }
+    }
+    match found {
+        Some(t) if t.enabled => Some(t),
+        _ => None,
+    }
+}
+
+/// "Log in", "Login" and "Log In…" are the same name.
+fn letters(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_alphanumeric() {
+            out.extend(c.to_lowercase());
+        }
+    }
+    out
+}
+
+/// Keys as people say them: "command shift t", "enter", "page down".
+fn spoken(what: &str) -> Option<String> {
+    let what = what.strip_prefix("the ").unwrap_or(what);
+    let what = what.strip_suffix(" key").unwrap_or(what);
+    let mut keys = String::new();
+    for word in what.split(|c: char| matches!(c, ' ' | '+' | '-')) {
+        if word.is_empty() {
+            continue;
+        }
+        // "Page down" and "space bar" are one key each.
+        let joined = match (keys.as_str(), word) {
+            ("page", "down") => "page_down",
+            ("page", "up") => "page_up",
+            ("space", "bar") => "space",
+            _ => "",
+        };
+        if !joined.is_empty() {
+            keys = String::from(joined);
+            continue;
+        }
+        if !keys.is_empty() {
+            keys.push('+');
+        }
+        keys.push_str(if word == "spacebar" { "space" } else { word });
+    }
+    let k = Keys::read(&keys)?;
+    // A letter alone is rather the name of something.
+    if k.key.chars().count() == 1 && !(k.cmd || k.ctrl || k.opt) { None } else { Some(keys) }
+}
+
+const BROWSERS: &[&str] = &[
+    "com.apple.Safari", "com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac", "company.thebrowser.", "com.vivaldi.Vivaldi", "com.operasoftware.", "org.mozilla.firefox", "org.chromium.Chromium",
+    "ai.perplexity.comet", "app.zen-browser.zen",
+];
+const TERMINALS: &[&str] = &["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty"];
+
+/// Keys that do this in the app in front, whatever is on the screen. "Undo" is not one of them,
+/// because it may mean what Fastdive did.
+fn keys(plain: &str, bundle: &str) -> Option<&'static str> {
+    let browser = BROWSERS.iter().any(|b| bundle.starts_with(*b));
+    let finder = bundle == "com.apple.finder";
+    let tabs = browser || finder || TERMINALS.contains(&bundle);
+    Some(match plain {
+        "copy" => "cmd+c",
+        "cut" => "cmd+x",
+        "paste" | "paste it" | "paste here" | "paste it here" | "paste karo" | "paste kar do" => "cmd+v",
+        "select all" | "select everything" => "cmd+a",
+        "new tab" | "open a new tab" | "open new tab" | "naya tab kholo" | "new tab kholo" if tabs => "cmd+t",
+        "close tab" | "close the tab" | "close this tab" | "tab band karo" | "tab band kar do" if tabs => "cmd+w",
+        "next tab" | "go to the next tab" | "agla tab" if tabs => "ctrl+tab",
+        "previous tab" | "go to the previous tab" | "pichla tab" if tabs => "ctrl+shift+tab",
+        "new window" | "open a new window" if tabs => "cmd+n",
+        "back" | "go back" | "peeche jao" | "piche jao" | "wapas jao" if browser || finder => "cmd+[",
+        "forward" | "go forward" | "aage jao" if browser || finder => "cmd+]",
+        "reload" | "refresh" | "reload the page" | "refresh the page" | "reload this page" | "refresh this page" | "refresh karo" | "refresh kar do" if browser => "cmd+r",
+        "reopen the tab" | "reopen the last tab" | "reopen that tab" if browser => "cmd+shift+t",
+        "close the window" | "close this window" | "close window" if browser => "cmd+shift+w",
+        "zoom in" if browser => "cmd+plus",
+        "zoom out" if browser => "cmd+minus",
+        _ => return None,
+    })
 }
 
 /// "chrome" is Google Chrome, and "word" is Microsoft Word.

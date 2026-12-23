@@ -22,7 +22,7 @@ Nothing waits for its turn.
 - The list and the picture of the screen go with your words, so Claude's first answer is a step and not a look around.
 - Each step runs as soon as it is complete, while Claude still writes the next one.
 - Claude starts at your first short silence. If you go on talking, what it had is thrown away unseen.
-- The plainest requests need no model at all, such as "open Safari" and "scroll down".
+- Plain requests need no model at all: "open Safari", "scroll down", "new tab", "google the weather in Delhi", or "click Save" when exactly one control in front has that name. In our tests with a recorded voice, the click came 0.25 to 0.4 seconds after the last word, and 1.3 to 1.4 seconds when Claude chose it. These steps are weighed like all others, so "click Send" still asks first. When the name is not clear, Claude takes over.
 
 After ten quiet minutes the session ends, and the next request starts a new one.
 

@@ -9,6 +9,7 @@ use crate::json::{self, Value};
 use crate::motion;
 use crate::name;
 use crate::quick;
+use crate::screen::Screen;
 use crate::step::{self, Keys, Verb};
 use crate::talk::{self, Nod};
 use crate::wire::Reader;
@@ -28,6 +29,10 @@ pub fn run() -> Vec<&'static str> {
     check(keys_are_read(), "keys are read");
     check(only_web_addresses_open(), "only web addresses open");
     check(plain_requests_need_no_model(), "plain requests need no model");
+    check(plain_requests_find_their_control(), "plain requests find their control");
+    check(a_plain_click_needs_no_model(), "a plain click needs no model");
+    check(a_plain_click_is_weighed(), "a plain click is weighed");
+    check(claude_takes_over_from_a_plain_step(), "Claude takes over from a plain step");
     check(the_name_is_heard(), "the name is heard");
     check(requests_sound_like_requests(), "requests sound like requests");
     check(speech_starts_with_the_first_sentence(), "speech starts with the first sentence");
@@ -125,12 +130,134 @@ fn plain_requests_need_no_model() -> bool {
     is("Open Safari.", Verb::OpenApp, "Safari") && is("please open chrome", Verb::OpenApp, "Google Chrome")
         && is("Notes kholo.", Verb::OpenApp, "Notes") && is("chrome open kar do", Verb::OpenApp, "Google Chrome") && is("scroll karo neeche", Verb::Scroll, "")
         && is("go to velofy.co", Verb::OpenUrl, "https://velofy.co") && is("scroll down", Verb::Scroll, "")
+        && is("Can you please open my notes?", Verb::OpenApp, "Notes") && is("open YouTube", Verb::OpenUrl, "https://www.youtube.com")
+        && is("Google weather in Delhi & Pune.", Verb::OpenUrl, "https://www.google.com/search?q=weather+in+delhi+%26+pune") && is("chai recipe google karo", Verb::OpenUrl, "https://www.google.com/search?q=chai+recipe")
+        && ["google docs", "youtube", "google it", "search for milk", "google cats and open the first one"].iter().all(|s| quick::read(s, &apps).is_none())
         && quick::read("open safari and go to velofy.co", &apps).is_none() && quick::read("open the last mail", &apps).is_none()
         && quick::is_lesson("Show me how to add a folder") && quick::is_lesson("Where do I turn on dark mode?") && !quick::is_lesson("Show the sidebar")
         && ["Stop!", "stop stop stop", "please stop", "Okay, stop.", "stop now", "Stop it, please", "no no stop"].iter().all(|s| quick::is_stop(s))
         && !["stop the timer", "no", "wait", "okay", ""].iter().any(|s| quick::is_stop(s))
         && quick::is_objection("No, the small one") && quick::is_objection("wait") && quick::is_objection("nahi yaar") && !quick::is_objection("now save it")
         && !quick::is_objection("note this") && quick::is_stop("Ruko.") && !quick::is_stop("ruko mat")
+}
+
+fn plain_requests_find_their_control() -> bool {
+    let nodes = "[{\"r\":\"AXButton\",\"n\":\"Log In…\",\"x\":10,\"y\":10,\"w\":80,\"h\":20},{\"r\":\"AXButton\",\"n\":\"Save\",\"x\":10,\"y\":40,\"w\":80,\"h\":20},{\"r\":\"AXButton\",\"n\":\"Edit\",\"x\":10,\"y\":70,\"w\":80,\"h\":20},{\"r\":\"AXLink\",\"n\":\"Edit\",\"x\":200,\"y\":70,\"w\":80,\"h\":20},{\"r\":\"AXButton\",\"n\":\"Undo\",\"x\":10,\"y\":100,\"w\":80,\"h\":20,\"e\":false},{\"r\":\"AXCheckBox\",\"n\":\"Dark Mode\",\"v\":\"on\",\"x\":10,\"y\":130,\"w\":80,\"h\":20},{\"r\":\"AXRadioButton\",\"s\":\"AXTabButton\",\"n\":\"Billing\",\"x\":10,\"y\":160,\"w\":80,\"h\":20},{\"r\":\"AXTextField\",\"n\":\"Search\",\"x\":10,\"y\":190,\"w\":80,\"h\":20},{\"r\":\"AXButton\",\"n\":\"Continue\",\"x\":10,\"y\":250,\"w\":80,\"h\":20},{\"r\":\"AXStaticText\",\"n\":\"Welcome\",\"x\":10,\"y\":220,\"w\":80,\"h\":20}]";
+    let screen = |bundle: &str| match json::parse(&format!("{{\"app\":\"A\",\"bundle\":\"{}\",\"window\":\"W\",\"w\":1000,\"h\":800,\"nodes\":{}}}", bundle, nodes)) {
+        Some(v) => Screen::read(&v),
+        None => Screen::read(&Value::Null),
+    };
+    let (chrome, notes, private) = (screen("com.google.Chrome"), screen("com.apple.Notes"), screen("com.apple.Passwords"));
+    let id = |ask: &str| match quick::on_screen(ask, &notes) {
+        Some(s) if s.verb == Verb::Click => s.id.unwrap_or(0),
+        _ => 0,
+    };
+    let key = |ask: &str, on: &Screen| match quick::on_screen(ask, on) {
+        Some(s) if s.verb == Verb::Key => s.text,
+        _ => String::new(),
+    };
+    let clicks = [("Click log in.", 1), ("press the Login button", 1), ("save it", 2), ("Save pe click karo", 2), ("please click on Save", 2), ("click the edit link", 4), ("turn off dark mode", 6),
+        ("go to the billing tab", 7), ("click the search field", 8)];
+    // Two with that name, one that is off, one that is on already, plain text, and things that need thought.
+    let none = ["click edit", "click undo", "turn on dark mode", "click welcome", "click it", "press this", "click the first link", "save it as a draft", "click save and close the window", "undo", "continue", "yes", ""];
+    clicks.iter().all(|(ask, want)| id(ask) == *want) && none.iter().all(|ask| quick::on_screen(ask, &notes).is_none())
+        && key("New tab", &chrome) == "cmd+t" && key("go back", &chrome) == "cmd+[" && key("new tab", &notes) == "" && key("paste it", &notes) == "cmd+v"
+        && key("press enter", &notes) == "enter" && key("press command shift T", &notes) == "command+shift+t" && key("hit page down", &notes) == "page_down" && key("press the space bar", &notes) == "space"
+        && key("press b", &notes) == "" && quick::on_screen("click save", &private).is_none() && quick::on_screen("copy", &private).is_none()
+}
+
+/// How many requests have gone to Claude.
+fn asked(p: &Play) -> usize {
+    p.lines.iter().filter(|v| v.get("type").str() == "user").count()
+}
+
+fn a_plain_click_needs_no_model() -> bool {
+    let mut p = Play::new("click new note", "");
+    p.screen(NOTES, NODES);
+    let places = p.last("where") && p.newest("where").get("node").uint() == Some(0);
+    p.here(NOTES, ",\"hit\":{\"r\":\"AXButton\",\"n\":\"New Note\"}");
+    let clicks = p.last("step") && p.newest("step").get("verb").str() == "click";
+    p.ok();
+    let done = p.last("done") && asked(&p) == 0;
+    // Claude hears of it with the next request.
+    p.event("{\"type\":\"ask\",\"text\":\"what is this\"}");
+    p.screen(NOTES, NODES);
+    let told = match p.lines.last() {
+        Some(v) => json::write(v).contains("click new note"),
+        None => false,
+    };
+    // While the person may still go on, nothing of it shows.
+    let mut g = Play::new("", "");
+    g.event("{\"type\":\"guess\",\"text\":\"click new note\"}");
+    g.screen(NOTES, NODES);
+    let quiet = g.times("where") == 0 && g.times("begin") == 0 && asked(&g) == 0;
+    g.event("{\"type\":\"ask\",\"text\":\"Click New Note.\"}");
+    let runs = g.last("where") && g.times("see") == 1;
+    // "Click New Note … and call it Milk."
+    let mut m = Play::new("", "");
+    m.event("{\"type\":\"guess\",\"text\":\"click new note\"}");
+    m.screen(NOTES, NODES);
+    m.event("{\"type\":\"ask\",\"text\":\"click new note and call it milk\"}");
+    m.screen(NOTES, NODES);
+    // "Open Safari" is enough after a very short silence.
+    let mut o = Play::new("", "");
+    o.event("{\"type\":\"apps\",\"names\":[\"Safari\"]}");
+    o.event("{\"type\":\"guess\",\"text\":\"open safari\"}");
+    // A search may go on after a breath, so it waits as long as everything else.
+    let mut w = Play::new("", "");
+    w.event("{\"type\":\"guess\",\"text\":\"google best pizza\"}");
+    places && clicks && done && told && asked(&p) == 1 && quiet && runs && m.times("where") == 0 && asked(&m) == 1 && o.last("enough") && o.times("step") == 0 && w.times("enough") == 0 && w.times("see") == 0
+}
+
+fn a_plain_click_is_weighed() -> bool {
+    let send = ",\"hit\":{\"r\":\"AXButton\",\"n\":\"Send\"}";
+    let mut p = Play::new("click send", "");
+    p.screen(NOTES, NODES);
+    p.here(NOTES, send);
+    let asks = p.last("ask") && p.times("step") == 0;
+    p.answer(false);
+    let left = p.last("done") && p.times("step") == 0 && asked(&p) == 0;
+    let mut y = Play::new("click send", "");
+    y.screen(NOTES, NODES);
+    y.here(NOTES, send);
+    y.answer(true);
+    y.here(NOTES, send);
+    let runs = y.last("step");
+    // What is under the pointer counts, and not only what the list says.
+    let save = |under: &str| {
+        let mut p = Play::new("save it", "");
+        p.screen(NOTES, "[{\"r\":\"AXButton\",\"n\":\"Save\",\"x\":10,\"y\":10,\"w\":80,\"h\":20}]");
+        p.here(NOTES, &format!(",\"hit\":{{\"r\":\"AXButton\",\"n\":\"{}\"}}", under));
+        p.times("ask") == 0 && p.times("step") == 1
+    };
+    // Stop counts here too.
+    let mut s = Play::new("click new note", "");
+    s.screen(NOTES, NODES);
+    s.event("{\"type\":\"stop\"}");
+    s.here(NOTES, "");
+    asks && left && runs && save("Save") && !save("Delete") && s.times("step") == 0 && s.last("stopped")
+}
+
+fn claude_takes_over_from_a_plain_step() -> bool {
+    let mut p = Play::new("click new note", "");
+    p.screen(NOTES, NODES);
+    p.here(NOTES, ",\"gone\":true");
+    // It looks again, and does not try the same once more.
+    let looks = p.last("see");
+    p.screen(NOTES, NODES);
+    let over = asked(&p) == 1 && p.times("where") == 1;
+    // After a question, "save" may be the answer to it.
+    let mut q = Play::new("what now", "");
+    q.screen(NOTES, NODES);
+    q.ends("Should I click New Note?");
+    q.event("{\"type\":\"ask\",\"text\":\"click new note\"}");
+    q.screen(NOTES, NODES);
+    let answer = asked(&q) == 2 && q.times("where") == 0;
+    let mut c = Play::new("click new note", ",\"careful\":true");
+    c.screen(NOTES, NODES);
+    let mut s = Play::new("click new note", ",\"show\":true");
+    s.screen(NOTES, NODES);
+    looks && over && answer && asked(&c) == 1 && asked(&s) == 1 && s.times("where") == 0
 }
 
 fn speech_starts_with_the_first_sentence() -> bool {
@@ -616,7 +743,7 @@ fn a_risky_choice_asks() -> bool {
 
 fn a_plain_save_is_never_a_question() -> bool {
     let click = |name: &str, under: &str| {
-        let mut p = Play::new("save it", "");
+        let mut p = Play::new("save what I wrote", "");
         p.screen(NOTES, &format!("[{{\"r\":\"AXButton\",\"n\":\"{}\",\"x\":10,\"y\":10,\"w\":80,\"h\":20}}]", name));
         p.call("act", "{\"steps\":[{\"do\":\"click\",\"id\":1,\"risky\":true}]}");
         p.here(NOTES, &format!(",\"hit\":{{\"r\":\"AXButton\",\"n\":\"{}\"}}", under));

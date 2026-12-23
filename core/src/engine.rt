@@ -67,6 +67,8 @@ struct Call {
     input: Value,
     /// The person said yes to the everyday steps of this call.
     trusted: bool,
+    /// The request was so plain that the engine made this call itself.
+    own: bool,
 }
 
 impl Call {
@@ -84,6 +86,7 @@ impl Call {
             reply: None,
             input: Value::Null,
             trusted: false,
+            own: false,
         }
     }
 
@@ -118,6 +121,12 @@ pub struct Engine {
     /// it already, and its lines are kept until the words are certain.
     held: bool,
     kept: Vec<String>,
+    /// The step of a guess that needs no model. It runs once the words are certain.
+    plain: Option<Step>,
+    /// A plain step was tried for this request already.
+    tried: bool,
+    /// The last words were a question, so what comes next may be its answer.
+    wondered: bool,
     show: bool,
     careful: bool,
     screen: Option<Screen>,
@@ -166,6 +175,9 @@ impl Engine {
             waiting: false,
             held: false,
             kept: Vec::new(),
+            plain: None,
+            tried: false,
+            wondered: false,
             show: false,
             careful: false,
             screen: None,
@@ -272,6 +284,7 @@ impl Engine {
         if self.held {
             // Nobody has seen anything of it. The certain words will ask again.
             self.held = false;
+            self.plain = None;
             self.kept.clear();
             self.active = false;
             self.waiting = false;
@@ -334,7 +347,17 @@ impl Engine {
             self.drop_guess();
         }
         let free = self.up && !self.active && !self.waiting && matches!(self.doing, Doing::Nothing);
-        if !free || text.is_empty() || quick::is_stop(text) || self.wipes(text) || quick::read(text, &self.apps).is_some() {
+        if !show && !careful {
+            if let Some(step) = quick::read(text, &self.apps) {
+                // There is nothing to think about, so the person need not be quiet for long. The
+                // words of an address or a search may still go on.
+                if step.verb != Verb::OpenUrl {
+                    self.tell("enough", json::object());
+                }
+                return;
+            }
+        }
+        if !free || text.is_empty() || quick::is_stop(text) || self.wipes(text) {
             return;
         }
         self.begin(text, show, careful);
@@ -346,6 +369,7 @@ impl Engine {
     /// The person went on, or left.
     fn drop_guess(&mut self) {
         self.held = false;
+        self.plain = None;
         self.stopped = true;
         self.serial += 1;
         self.doing = Doing::Nothing;
@@ -369,6 +393,8 @@ impl Engine {
         self.asked = String::from(text);
         self.show = show || quick::is_lesson(text);
         self.careful = careful;
+        self.plain = None;
+        self.tried = false;
         self.said.clear();
         self.voiced = 0;
         self.spoke = false;
@@ -390,6 +416,9 @@ impl Engine {
                 let kept = std::mem::take(&mut self.kept);
                 for line in kept.iter() {
                     self.line(line);
+                }
+                if let Some(step) = self.plain.take() {
+                    self.take(step);
                 }
                 return;
             }
@@ -450,6 +479,19 @@ impl Engine {
             _ => return,
         };
         self.doing = Doing::Nothing;
+        if why == See::Ask && !self.tried && !self.wondered && !self.show && !self.careful {
+            // The page may still load: a plain step does not depend on the rest of it.
+            if let Some(step) = quick::on_screen(&self.asked, &screen) {
+                self.screen = Some(screen);
+                self.waiting = false;
+                if self.held {
+                    self.plain = Some(step);
+                } else {
+                    self.take(step);
+                }
+                return;
+            }
+        }
         let print = screen.print();
         // The window has not caught up with the step yet, or the page is still loading.
         let failed = self.calls.first().map_or(false, |c| c.failed.is_some());
@@ -481,6 +523,36 @@ impl Engine {
         self.waiting = false;
         self.active = true;
         self.out.push(Out::Line(wire::ask(&words, picture)));
+    }
+
+    /// Runs a step that needs no model. It goes the way of all steps, so it is weighed too.
+    fn take(&mut self, step: Step) {
+        self.tried = true;
+        let mut call = Call::new(self.turn, String::new(), String::from("act"));
+        call.steps.push(Ok(step));
+        call.own = true;
+        self.calls.push(call);
+        self.mood("working");
+        self.advance();
+    }
+
+    /// The plain step is done, or it was not so plain after all and Claude takes over.
+    fn taken(&mut self) {
+        let call = self.calls.remove(0);
+        let label = match call.steps.first() {
+            Some(Ok(step)) => label(step, ""),
+            _ => String::new(),
+        };
+        match call.failed {
+            None => {
+                self.notes.push(format!("(Before this, the user asked \"{}\" and it was done.)", self.asked));
+                self.finish(true, "");
+            }
+            Some(why) => {
+                self.notes.push(format!("({} did not work: {}.)", label, why));
+                self.think();
+            }
+        }
     }
 
     /// Answers the first call with the new screen, and goes on to the next one.
@@ -522,6 +594,7 @@ impl Engine {
             // The person sees all of a call before they say yes to it.
             "act" if self.careful && !complete => {}
             "act" if call.failed.is_none() && call.next < call.steps.len() => self.place(),
+            "act" if call.own => self.taken(),
             "act" if complete => {
                 let settle = settle(call);
                 self.see(See::After, settle, 0);
@@ -699,6 +772,10 @@ impl Engine {
             self.mood("working");
             // The person took their time, so look again at what is in front.
             self.place();
+        } else if self.calls.first().map_or(false, |c| c.own) {
+            self.notes.push(format!("(The user asked \"{}\", and then said no to it.)", self.asked));
+            self.speak("Okay.");
+            self.finish(true, "Okay.");
         } else {
             self.fail("the user said no. Stop here and do not try another way");
             self.advance();
@@ -970,6 +1047,7 @@ impl Engine {
     fn finish(&mut self, ok: bool, text: &str) {
         self.doing = Doing::Nothing;
         self.stopped = true;
+        self.wondered = text.trim().ends_with('?');
         self.promise.clear();
         self.calls.clear();
         self.mood(if ok { "happy" } else { "sorry" });

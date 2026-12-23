@@ -27,6 +27,8 @@ final class Voice {
     /// A silence of this many seconds is the end of an utterance.
     @ObservationIgnored var pause = Voice.short
     static let short = 0.45
+    /// For words that need no thought and can do no harm, like "open Safari".
+    static let shorter = 0.28
     /// Somebody begins to speak.
     @ObservationIgnored var onStart: (() -> Void)?
     /// All words so far. The last ones can still change.
