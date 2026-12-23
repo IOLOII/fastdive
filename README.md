@@ -114,8 +114,8 @@ Its colour tells what it does: blue listens, violet thinks, orange works, amber 
 
 [Chert](https://chert.dev/) gives Fastdive a line of its own. Text it on iMessage or call it on FaceTime from anywhere: it does the work on your Mac and answers the same way.
 
-> **You:** Send Paul the San Francisco quotes.
-> **Fastdive:** Send this? 6 files to Paul. Reply yes or no.
+> **You:** Send Paul the San Francisco quotes.<br>
+> **Fastdive:** Send this? 6 files to Paul. Reply yes or no.<br>
 > **You:** yes
 
 Chert is a separate paid service with a free 24-hour trial. To set it up:
@@ -138,7 +138,7 @@ This app is Free, and all of it is here. Two paid plans are planned, where Velof
 
 | | Free | Pro, planned | Max, planned |
 | --- | --- | --- | --- |
-| **Price** | $0 | $20 a month, or $16 billed yearly | $100 a month, or $80 billed yearly |
+| **Price** | $0 | $20 a month, or $16 a month billed yearly | $100 a month, or $80 a month billed yearly |
 | **The AI** | Your Claude Code or your own key | Included, no key | Included, with five times as much use |
 | **Faster answers**, from faster servers | | Yes | Yes |
 | **A memory** of people, files and how you like things done | | Yes | Yes |
