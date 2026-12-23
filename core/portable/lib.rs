@@ -19,6 +19,8 @@ mod guard;
 mod ink;
 #[path = "../src/json.rt"]
 mod json;
+#[path = "../src/latin.rt"]
+mod latin;
 #[path = "../src/motion.rt"]
 mod motion;
 #[path = "../src/name.rt"]
@@ -143,6 +145,21 @@ pub unsafe extern "C" fn fd_hushes(text: *const u8, len: usize) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn fd_hindi(text: *const u8, len: usize) -> bool {
     std::str::from_utf8(slice(text, len)).is_ok_and(talk::is_hindi)
+}
+
+/// The answer to `ask` in the letters that the person reads. Writes it to `out`, which has room for
+/// `room` bytes, and returns how many there are. Twice the length of the text is always enough.
+#[no_mangle]
+pub unsafe extern "C" fn fd_shown(text: *const u8, len: usize, ask: *const u8, ask_len: usize, out: *mut u8, room: usize) -> usize {
+    let shown = match (std::str::from_utf8(slice(text, len)), std::str::from_utf8(slice(ask, ask_len))) {
+        (Ok(text), Ok(ask)) => latin::shown(text, ask),
+        _ => return 0,
+    };
+    if shown.len() > room {
+        return 0;
+    }
+    std::ptr::copy_nonoverlapping(shown.as_ptr(), out, shown.len());
+    shown.len()
 }
 
 /// The byte where the person's own words start in what was heard while it said `own` itself.

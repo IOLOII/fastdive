@@ -1,41 +1,37 @@
 import Foundation
 import Observation
 
-/// Something that can say a sentence: a voice model, or the Mac itself.
+/// Something that can say a sentence.
 @MainActor
 public protocol Speaker: AnyObject {
     /// There may be something to say soon.
     func warm()
-    /// Whether it can say this now. If not, the Mac's own voice does. `first` opens an answer.
-    func takes(_ text: String, first: Bool) -> Bool
     /// Makes the sound of a sentence, 24000 samples a second, and hands over each piece as soon as
     /// it is there. `end` comes once and never before this returns, with what went wrong. After
     /// the closure that it returns was called, nothing more comes. `first` opens an answer.
     func speak(_ text: String, first: Bool, sound: @escaping ([Float]) -> Void, end: @escaping (Trouble?) -> Void) -> () -> Void
 }
 
-extension Speaker {
-    public func takes(_ text: String, first: Bool) -> Bool { true }
-}
-
-/// Gets the sound of an answer, sentence by sentence: from a voice model, and from the Mac's own
-/// voice when there is no model, or when it fails or takes too long. Nothing is said twice.
+/// Gets the sound of an answer, sentence by sentence, from the one voice that the person chose.
+///
+/// No other voice ever steps in, because that sounds like somebody else in the middle of an answer.
+/// When this one fails twice, the rest of the answer is only there to read.
 @MainActor
 @Observable
 public final class Narrator {
     /// Samples a second, everywhere in here.
     public nonisolated static let rate = 24000.0
     /// How long the first sound of a sentence may take, in seconds, and a gap in the middle of one.
-    static let patience = 1.2, gap = 3.0
+    static let patience = 1.8, gap = 3.0
 
-    /// The voice model, if the person chose one.
-    @ObservationIgnored public var model: Speaker? {
-        didSet { (tired, trouble) = (.distantPast, nil) }
+    @ObservationIgnored public var voice: Speaker? {
+        didSet { trouble = nil }
     }
-    /// Why the Mac's own voice spoke instead. Nobody hears of it, but the setup window shows it.
+    /// Why it was silent last time.
     public private(set) var trouble: Trouble?
+    /// Some words of this answer were not heard.
+    @ObservationIgnored public private(set) var missed = false
 
-    @ObservationIgnored private let mac: Speaker
     /// How many seconds of sound there are to play before a sentence.
     @ObservationIgnored private let ahead: (Int) -> Double
     /// Takes the sound of a sentence. An empty piece is the end of it.
@@ -44,7 +40,8 @@ public final class Narrator {
     private struct Line {
         let id: Int
         let text: String
-        let speaker: Speaker
+        /// It was asked for once before.
+        let again: Bool
         /// When it was asked for, or when its last sound came.
         var since = Date()
         var sounds = false
@@ -54,24 +51,18 @@ public final class Narrator {
     @ObservationIgnored private var waiting: [(n: Int, text: String)] = []
     @ObservationIgnored private var lines: [Int: Line] = [:]
     @ObservationIgnored private var count = 0
-    /// Until then the model gets a rest, because it failed.
-    @ObservationIgnored private var tired = Date.distantPast
+    /// The voice failed in this answer, so it says no more of it.
+    @ObservationIgnored private var mute = false
     @ObservationIgnored private var clock: Task<Void, Never>?
 
-    public init(mac: Speaker, ahead: @escaping (Int) -> Double, sound: @escaping (Int, [Float]) -> Void) {
-        (self.mac, self.ahead, self.sound) = (mac, ahead, sound)
-    }
+    public init(ahead: @escaping (Int) -> Double, sound: @escaping (Int, [Float]) -> Void) { (self.ahead, self.sound) = (ahead, sound) }
 
-    private var able: Speaker? { tired < Date() ? model : nil }
-
-    /// There may be something to say soon. The Mac wakes too, because it may have to step in.
-    public func warm() {
-        mac.warm()
-        able?.warm()
-    }
+    /// There may be something to say soon.
+    public func warm() { voice?.warm() }
 
     /// The sentences of an answer count from 0.
     public func say(_ text: String, _ n: Int) {
+        if n == 0 { (mute, missed) = (false, false) }
         waiting.append((n, text))
         step()
         guard clock == nil else { return }
@@ -97,29 +88,32 @@ public final class Narrator {
     private func step() {
         // The next sentence is made while one plays, so there is no gap. More than that would
         // often be made and paid for nothing, because people interrupt.
-        while let next = waiting.first, able == nil || (lines.count < 2 && ahead(next.n) < 8) {
+        while let next = waiting.first, mute || voice == nil || (lines.count < 2 && ahead(next.n) < 8) {
             waiting.removeFirst()
-            ask(able.flatMap { $0.takes(next.text, first: next.n == 0) ? $0 : nil } ?? mac, next.text, next.n)
+            if let voice, !mute { ask(voice, next.text, next.n) } else { skip(next.n) }
         }
-        guard let n = lines.keys.min(), let line = lines[n], line.speaker !== mac else { return }
+        guard let n = lines.keys.min(), let line = lines[n] else { return }
         let quiet = Date().timeIntervalSince(line.since)
         // While there is something else to hear, a late sentence is no harm.
         if quiet > (line.sounds ? Self.gap : Self.patience), line.sounds || ahead(n) < 0.15 { fail(n, .odd("too slow")) }
     }
 
-    private func ask(_ speaker: Speaker, _ text: String, _ n: Int) {
+    private func ask(_ voice: Speaker, _ text: String, _ n: Int, again: Bool = false) {
         count += 1
         let id = count
-        lines[n] = Line(id: id, text: text, speaker: speaker)
-        let stop = speaker.speak(text, first: n == 0) { [weak self] piece in
+        lines[n] = Line(id: id, text: text, again: again)
+        let stop = voice.speak(text, first: n == 0) { [weak self] piece in
             guard let self, lines[n]?.id == id, !piece.isEmpty else { return }
             lines[n]?.since = Date()
             lines[n]?.sounds = true
+            if trouble != nil { trouble = nil }
             sound(n, piece)
         } end: { [weak self] trouble in
             guard let self, let line = lines[n], line.id == id else { return }
-            if speaker === mac || (trouble == nil && line.sounds) {
-                close(n)
+            if trouble == nil, line.sounds {
+                lines[n] = nil
+                sound(n, [])
+                step()
             } else {
                 fail(n, trouble ?? .odd("silence"))
             }
@@ -127,27 +121,28 @@ public final class Narrator {
         lines[n]?.stop = stop
     }
 
-    private func close(_ n: Int) {
+    /// Whether a second try may go better.
+    private static func passes(_ trouble: Trouble) -> Bool { if case .odd = trouble { true } else { trouble.passes } }
+
+    private func skip(_ n: Int) {
         lines[n] = nil
+        missed = true
         sound(n, [])
-        step()
     }
 
-    /// The model rests for a while. What it has begun to say stays as it is, because nothing is said
-    /// twice, and the Mac says the rest of the answer.
     private func fail(_ n: Int, _ trouble: Trouble) {
         guard let line = lines[n] else { return }
-        if line.speaker === model {
-            self.trouble = trouble
-            tired = Date() + ([.key, .shut, .money, .model].contains(trouble) ? 600 : 60)
-        }
-        if line.sounds {
-            line.stop()
-            close(n)
-        }
-        for (n, line) in lines.sorted(by: { $0.key < $1.key }) where line.speaker !== mac && !line.sounds {
-            line.stop()
-            ask(mac, line.text, n)
+        line.stop()
+        if !line.sounds, !line.again, Self.passes(trouble), let voice { return ask(voice, line.text, n, again: true) }
+        self.trouble = trouble
+        skip(n)
+        // One sentence that broke off, or that is in a language it does not know, says nothing about the next.
+        if !line.sounds, trouble != .foreign {
+            mute = true
+            for (n, line) in lines.sorted(by: { $0.key < $1.key }) {
+                line.stop()
+                skip(n)
+            }
         }
         step()
     }

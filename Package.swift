@@ -9,9 +9,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     targets: [
         .target(name: "CFastdive"),
-        // The natural voice, from FluidAudio. Sources/PocketTTS/README.md tells which parts.
-        .target(name: "PocketTTS", exclude: ["LICENSE", "README.md"], swiftSettings: [.define("TTS")]),
-        .target(name: "FastdiveKit", dependencies: ["CFastdive", "PocketTTS"], linkerSettings: engine),
+        .target(name: "FastdiveKit", dependencies: ["CFastdive"], linkerSettings: engine),
         .executableTarget(name: "Fastdive", dependencies: ["FastdiveKit"]),
         .executableTarget(name: "fastdive-probe", dependencies: ["CFastdive", "FastdiveKit"]),
         .testTarget(name: "FastdiveKitTests", dependencies: ["FastdiveKit"]),

@@ -381,7 +381,7 @@ final class Dive {
 
     /// The words of the person, without its own that the microphone caught just before them.
     private func theirs(_ text: String) -> String {
-        let said = Talk.theirs(text, own: mouth.said(since: voice.began - 0.5))
+        let said = Talk.theirs(text, own: mouth.said(since: voice.began - 0.5, like: text))
         // "The first one, or the second one?" gets its own words as the answer.
         if said.isEmpty, asking || answered, voiced > 0.5 { return text }
         // While it speaks over a film, it cannot be sure of more than a call for quiet.
@@ -684,7 +684,7 @@ final class Dive {
         case "mood":
             mood = Self.moods[c.mood ?? ""] ?? .calm
         case "say":
-            (words, hinting) = (c.text ?? "", false)
+            (words, hinting) = (shown(c.text ?? ""), false)
         case "speak":
             if let caller {
                 caller.says(c.text ?? "")
@@ -762,12 +762,15 @@ final class Dive {
         }
     }
 
+    /// Claude's words in the letters that the person uses.
+    func shown(_ text: String) -> String { Talk.shown(text, to: asked.text) }
+
     /// Shows the last words, and is ready for more once they are said.
     private func end(_ text: String, _ mood: Face.Mood) {
         busy = false
         question = nil
         self.mood = mood
-        (words, hinting) = (text, false)
+        (words, hinting) = (shown(text), false)
         if caller != nil {
             // Nobody at the Mac asked, so nobody there will answer.
             watch.mode = quiet
@@ -778,7 +781,7 @@ final class Dive {
         guard mouth.busy else { return settle(text) }
         // The person can go on with their work while it speaks. Escape makes it quiet.
         watch.mode = .escape
-        closing = { [unowned self] in settle(text, heard: true) }
+        closing = { [unowned self] in settle(text, heard: !mouth.narrator.missed) }
     }
 
     private func finish() {

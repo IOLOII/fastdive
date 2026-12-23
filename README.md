@@ -95,7 +95,7 @@ If you still prefer the [disk image](https://github.com/velofy/fastdive/releases
 | "Circle what I still have to fill" | draws on the screen by hand. "Clear it" wipes the ink. |
 | "Stop" | lets go. Escape, a click, a key or a grab of the mouse do the same. |
 
-You can talk over it, and it listens. English, Hindi and both in one sentence work, and so do the other languages of macOS dictation, one at a time.
+You can talk over it, and it listens. English, Hindi and both in one sentence work. If you ask in Hinglish, you read Hinglish. It also understands the other languages of macOS dictation, one at a time.
 
 Its colour tells what it does: blue listens, violet thinks, orange works, amber asks you something, pink is done.
 
@@ -139,11 +139,13 @@ Change it in the menu, under **Thinks With**. Claude Code counts toward your Cla
 
 ## Choose its voice
 
-In English, Fastdive speaks with a natural voice that runs on your Mac, for free and without a key. If English is one of your Mac's languages, Fastdive gets that voice by itself after setup: once, 135 MB from Hugging Face, and never over a phone's hotspot or a network with a data limit. The model is [Phonon](https://huggingface.co/gradium/phonon-31m-en) by Gradium. To pick one of its eight voices, or to stop or remove the download, open **Setup** and click **Choose** next to **Speaks with**.
+Fastdive speaks with one natural voice in every language. It runs on your Mac, for free and without a key, and it can say Hindi and English in one sentence. Fastdive gets it by itself after setup: once, 122 MB from Hugging Face, and never over a phone's hotspot or a network with a data limit. Until it's there, you can read the answers.
 
-Until it's there, and in Hindi and all other languages, your Mac's own voice speaks. A new Mac has only basic ones. To download a better one, open System Settings, go to Accessibility, then Read & Speak, click the info button next to **System voice** and take one marked Premium or Enhanced. Siri's voices aren't open to other apps.
+There are five male voices and five female ones. To pick another one, or to stop or remove the download, open **Setup** and click **Choose** next to **Speaks with**.
 
-You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. When a voice doesn't come within about a second, the Mac's own voice steps in.
+The model is [Supertonic 3](https://huggingface.co/FluidInference/supertonic-3-coreml) by Supertone. It learned 31 languages: Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hindi, Hungarian, Indonesian, Italian, Japanese, Korean, Latvian, Lithuanian, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Turkish, Ukrainian and Vietnamese. With the sounds of Hindi, it also says Marathi, Bengali, Gujarati, Punjabi, Tamil, Telugu, Kannada and Malayalam, with an accent. It can't speak Chinese, Thai, Hebrew or Urdu yet, so you read those answers. Its [licence](https://huggingface.co/FluidInference/supertonic-3-coreml/blob/main/LICENSE) has rules for its use. For example, you may not use it to pretend to be somebody else.
+
+You can also take OpenAI, Google or ElevenLabs there and paste a key. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. No other voice ever steps in: if yours fails, you can read the answer.
 
 ## The menu
 
@@ -187,7 +189,7 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 - **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. It can be wrong about which those are, and **Only When I Say "Fastdive"** makes it strict.
 - **Your screen** goes to what you chose to think with, when you ask and after each step: a picture, and the names of the controls in the front window. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
-- **What it says** becomes sound on the Mac itself. The natural voice is one download from Hugging Face, which sees your IP address like any website, and nothing that you or Fastdive say. If you choose a voice from OpenAI, Google or ElevenLabs, the words that Fastdive says aloud go to that company, with your own key. With a free Google key, Google may use them, and people there may read them.
+- **What it says** becomes sound on the Mac itself. Its voice is one download from Hugging Face, which sees your IP address like any website, and nothing that you or Fastdive say. If you choose a voice from OpenAI, Google or ElevenLabs, the words that Fastdive says aloud go to that company, with your own key. With a free Google key, Google may use them, and people there may read them.
 - **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. Your words are still recognized on the Mac.
 - **The ear closes** while the screen is locked or asleep. macOS shows its orange dot for as long as it's open.
 - **Velofy gets nothing.** Fastdive writes no pictures, words or history to disk (with a phone line, only the IDs of the texts it has read), and Claude Code runs with its session files off.

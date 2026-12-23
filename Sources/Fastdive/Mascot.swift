@@ -83,6 +83,9 @@ struct CompanionView: View {
             // What it says waits for its hand.
             if !dive.words.isEmpty, !dive.drawing {
                 Caption(text: dive.words, dim: dive.hinting)
+                    // New words replace the old ones at once. Else both would show for a moment, in a
+                    // bubble that fits neither.
+                    .transaction(value: dive.words) { $0.animation = nil }
                     .frame(width: Self.reach, height: 200, alignment: side == .below ? .top : side == .right ? .leading : .trailing)
                     .offset(offset)
                     .transition(.opacity)

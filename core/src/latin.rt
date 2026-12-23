@@ -1,0 +1,258 @@
+//! Hindi in the letters of English, as people type it to each other. The voice needs Hindi in its
+//! own letters, and whoever asks in English letters wants to read the answer in them too.
+
+/// Small words whose spelling everybody knows and no rule gives.
+const KNOWN: &[(&str, &str)] = &[
+    ("यह", "ye"), ("ये", "ye"), ("वह", "wo"), ("वो", "wo"), ("में", "mein"), ("नहीं", "nahi"), ("हूँ", "hoon"), ("हूं", "hoon"), ("पहले", "pehle"), ("कुछ", "kuch"),
+    ("अच्छा", "accha"), ("अच्छी", "acchi"), ("अच्छे", "acche"), ("क्यों", "kyun"), ("क्योंकि", "kyunki"), ("फिर", "phir"), ("कृपया", "kripya"), ("रुपये", "rupaye"), ("रुपए", "rupaye"), ("चाय", "chai"),
+];
+
+/// One letter with its vowel. Long vowels are capitals until the word is known.
+struct Sound {
+    body: &'static str,
+    vowel: &'static str,
+    /// Nobody wrote the vowel. It is the "a" that comes with every letter, and often silent.
+    silent: bool,
+    /// It is tied to the letter after it.
+    tied: bool,
+    nasal: bool,
+}
+
+fn is_devanagari(c: char) -> bool {
+    c >= '\u{900}' && c <= '\u{97f}'
+}
+
+/// The answer to `ask`, in the letters that the person reads. A text that only quotes a word of
+/// Hindi keeps it.
+pub fn shown(text: &str, ask: &str) -> String {
+    let own = text.split_whitespace().filter(|w| w.chars().any(is_devanagari)).count();
+    if own * 4 > text.split_whitespace().count() && !ask.chars().any(is_devanagari) { latin(text) } else { String::from(text) }
+}
+
+/// The text with its Hindi words in the letters of English. Everything else stays as it is.
+fn latin(text: &str) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    // A sentence begins here.
+    let mut fresh = true;
+    for c in text.chars() {
+        if is_devanagari(c) && !matches!(c, '।' | '॥') && digit(c).is_none() {
+            word.push(c);
+            continue;
+        }
+        fresh = put(&mut out, &word, fresh);
+        word.clear();
+        match digit(c) {
+            Some(d) => out.push(d),
+            None if matches!(c, '।' | '॥') => out.push('.'),
+            None => out.push(c),
+        }
+        fresh = match c {
+            '.' | '!' | '?' | '…' | '।' | '॥' | '\n' => true,
+            _ => fresh && !c.is_alphanumeric(),
+        };
+    }
+    put(&mut out, &word, fresh);
+    out
+}
+
+fn digit(c: char) -> Option<char> {
+    if c >= '०' && c <= '९' { char::from_digit(c as u32 - '०' as u32, 10) } else { None }
+}
+
+/// Writes a word, and says whether a sentence still begins after it.
+fn put(out: &mut String, word: &str, fresh: bool) -> bool {
+    if word.is_empty() {
+        return fresh;
+    }
+    let easy = match KNOWN.iter().find(|(own, _)| *own == word) {
+        Some((_, easy)) => String::from(*easy),
+        None => spell(word),
+    };
+    let mut first = fresh;
+    for c in easy.chars() {
+        if first {
+            out.extend(c.to_uppercase());
+        } else {
+            out.push(c);
+        }
+        first = false;
+    }
+    fresh && easy.is_empty()
+}
+
+fn spell(word: &str) -> String {
+    let mut sounds = read(word);
+    hush(&mut sounds);
+    // "काम" is kaam, but "कमरा" is kamra: a long vowel shows only in a word that has no other.
+    let vowels = sounds.iter().filter(|s| !s.vowel.is_empty()).count();
+    let shut = match sounds.last() {
+        Some(last) => last.vowel.is_empty() || last.nasal,
+        None => false,
+    };
+    let long = vowels == 1 && shut;
+    let mut out = String::new();
+    for (i, s) in sounds.iter().enumerate() {
+        // "गई" is gayi, "लिए" is liye.
+        let glide = s.body.is_empty() && i > 0 && ((s.vowel == "I" && out.ends_with('a') && !before(&sounds, i, "A")) || (s.vowel == "e" && (out.ends_with('a') || out.ends_with('i'))));
+        if glide {
+            out.push('y');
+        }
+        // "वाला" is wala, but "वीडियो" is video.
+        let soft = s.body == "v" && matches!(s.vowel, "a" | "A" | "o");
+        out.push_str(if soft { "w" } else { s.body });
+        out.push_str(match s.vowel {
+            "A" if long || (i == 0 && s.body.is_empty()) => "aa",
+            "I" if long => "ee",
+            "U" if long => "oo",
+            "A" => "a",
+            "I" => "i",
+            "U" => "u",
+            v => v,
+        });
+        if s.nasal {
+            let next = match sounds.get(i + 1) {
+                Some(n) => n.body,
+                None => "",
+            };
+            // "मैंने" is maine.
+            if !next.starts_with('n') {
+                out.push(if next.starts_with(|c: char| matches!(c, 'p' | 'b' | 'm')) { 'm' } else { 'n' });
+            }
+        }
+    }
+    out
+}
+
+fn before(sounds: &[Sound], i: usize, vowel: &str) -> bool {
+    match i.checked_sub(1).and_then(|j| sounds.get(j)) {
+        Some(s) => s.vowel == vowel,
+        None => false,
+    }
+}
+
+/// Takes out every "a" that nobody says: at the end of a word, and between two letters that have
+/// vowels around them.
+fn hush(sounds: &mut Vec<Sound>) {
+    let count = sounds.len();
+    for back in 0..count {
+        let i = count - 1 - back;
+        if i == 0 {
+            return;
+        }
+        let (mute, open, tied) = match (sounds.get(i), sounds.get(i - 1)) {
+            (Some(s), Some(b)) => (s.silent && !s.nasal, !b.vowel.is_empty(), b.tied),
+            _ => return,
+        };
+        if !mute {
+            continue;
+        }
+        let quiet = match sounds.get(i + 1) {
+            // "मित्र" keeps it, "शब्द" does not.
+            None => open || (tied && !matches!(sounds.get(i).map(|s| s.body), Some("y" | "r" | "l" | "v"))),
+            Some(next) => open && !next.body.is_empty() && !next.vowel.is_empty() && !next.tied,
+        };
+        if quiet {
+            if let Some(s) = sounds.get_mut(i) {
+                s.vowel = "";
+                s.silent = false;
+            }
+        }
+    }
+}
+
+fn read(word: &str) -> Vec<Sound> {
+    let mut sounds: Vec<Sound> = Vec::new();
+    for c in word.chars() {
+        let body = letter(c);
+        let vowel = vowel(c);
+        if !body.is_empty() {
+            sounds.push(Sound { body, vowel: "a", silent: true, tied: false, nasal: false });
+            continue;
+        }
+        // A sign belongs to the letter before it. Alone, after a letter of English, it is a vowel.
+        let sign = c >= '\u{93e}' && c <= '\u{94c}' || c == '\u{962}';
+        if !vowel.is_empty() && !(sign && !sounds.is_empty()) {
+            sounds.push(Sound { body: "", vowel, silent: false, tied: false, nasal: false });
+            continue;
+        }
+        if let Some(last) = sounds.last_mut() {
+            match c {
+                '\u{94d}' => {
+                    last.vowel = "";
+                    last.silent = false;
+                    last.tied = true;
+                }
+                '\u{93c}' => last.body = dotted(last.body),
+                '\u{901}' | '\u{902}' => last.nasal = true,
+                _ if !vowel.is_empty() => {
+                    last.vowel = vowel;
+                    last.silent = false;
+                }
+                _ => {}
+            }
+        }
+    }
+    sounds
+}
+
+/// The letter with a dot below it.
+fn dotted(body: &'static str) -> &'static str {
+    match body {
+        "k" => "q",
+        "j" => "z",
+        "ph" => "f",
+        b => b,
+    }
+}
+
+fn letter(c: char) -> &'static str {
+    match c {
+        'क' => "k",
+        'ख' | '\u{959}' => "kh",
+        'ग' | '\u{95a}' => "g",
+        'घ' => "gh",
+        'च' => "ch",
+        'छ' => "chh",
+        'ज' => "j",
+        'झ' => "jh",
+        'ट' | 'त' => "t",
+        'ठ' | 'थ' => "th",
+        'ड' | 'द' | '\u{95c}' => "d",
+        'ढ' | 'ध' | '\u{95d}' => "dh",
+        'ङ' | 'ञ' | 'ण' | 'न' => "n",
+        'प' => "p",
+        'फ' => "ph",
+        'ब' => "b",
+        'भ' => "bh",
+        'म' => "m",
+        'य' | '\u{95f}' => "y",
+        'र' => "r",
+        'ल' | 'ळ' => "l",
+        'व' => "v",
+        'श' | 'ष' => "sh",
+        'स' => "s",
+        'ह' => "h",
+        '\u{958}' => "q",
+        '\u{95b}' => "z",
+        '\u{95e}' => "f",
+        _ => "",
+    }
+}
+
+fn vowel(c: char) -> &'static str {
+    match c {
+        'अ' => "a",
+        'आ' | '\u{93e}' => "A",
+        'इ' | '\u{93f}' => "i",
+        'ई' | '\u{940}' => "I",
+        'उ' | '\u{941}' => "u",
+        'ऊ' | '\u{942}' => "U",
+        'ऋ' | '\u{943}' => "ri",
+        'ए' | 'ऍ' | 'ऎ' | '\u{945}' | '\u{946}' | '\u{947}' => "e",
+        'ऐ' | '\u{948}' => "ai",
+        'ओ' | 'ऑ' | 'ऒ' | '\u{949}' | '\u{94a}' | '\u{94b}' => "o",
+        'औ' | '\u{94c}' => "au",
+        _ => "",
+    }
+}

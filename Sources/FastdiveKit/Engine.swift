@@ -137,6 +137,19 @@ public enum Talk {
         return text.withUTF8 { fd_hindi($0.baseAddress, $0.count) }
     }
 
+    /// The answer to `ask` in the letters that the person reads. The voice needs Hindi in its own.
+    public static func shown(_ text: String, to ask: String) -> String {
+        var (text, ask) = (text, ask)
+        let shown = text.withUTF8 { text in
+            ask.withUTF8 { ask in
+                [UInt8](unsafeUninitializedCapacity: text.count * 2) { out, count in
+                    count = fd_shown(text.baseAddress, text.count, ask.baseAddress, ask.count, out.baseAddress, out.count)
+                }
+            }
+        }
+        return shown.isEmpty ? text : String(decoding: shown, as: UTF8.self)
+    }
+
     /// What the person said, without the words of Fastdive's own that the microphone caught before it.
     public static func theirs(_ text: String, own: String) -> String {
         var (text, own) = (text, own)

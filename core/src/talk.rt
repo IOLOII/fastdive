@@ -225,7 +225,7 @@ pub fn is_hindi(text: &str) -> bool {
 pub fn on_it(ask: &str) -> &'static str {
     let english = |w: &String| matches!(w.as_str(), "the" | "to" | "this" | "that" | "it" | "and" | "my" | "with" | "please");
     if is_hindi(ask) {
-        "Dekhta hoon."
+        "देखता हूँ।"
     } else if name::words(ask).iter().any(english) {
         "On it."
     } else {

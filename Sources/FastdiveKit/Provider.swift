@@ -136,6 +136,8 @@ public enum Trouble: Error, Equatable, Sendable {
     /// Too much was asked for the moment, or for the day.
     case limit, day
     case busy, offline, broken, blocked
+    /// The natural voice is not on this Mac, or it does not know this language.
+    case absent, foreign
     case odd(String)
 
     /// Worth another try right away.
@@ -154,6 +156,8 @@ public enum Trouble: Error, Equatable, Sendable {
         case .offline: "There is no internet connection."
         case .broken: "The connection to \(who) broke. Please ask again."
         case .blocked: "\(who) did not want to answer this. Please ask in another way."
+        case .absent: "The voice is not on this Mac yet."
+        case .foreign: "The voice does not know this language yet."
         case .odd(let code): "\(who) had a problem (\(code)). Please ask again."
         }
     }

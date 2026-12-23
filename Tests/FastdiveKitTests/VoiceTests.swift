@@ -223,26 +223,4 @@ struct VoiceTests {
             #expect(tongue.goes.contains(tongue.name) && tongue.goes.contains("You pay") && tongue.page != nil)
         }
     }
-
-    // MARK: The Mac
-
-    @Test func theMacSpeaksInOrderAtOneRate() async throws {
-        let mac = MacSpeaker()
-        mac.warm()
-        let one = Take(mac, "This is the first sentence."), two = Take(mac, "Hi.", first: false)
-        #expect(await soon(8) { two.end != nil } && one.end == .some(nil))
-        #expect(one.first! < two.first!)
-        // Whatever the rate of the voice was: this takes a second or three.
-        #expect((1.0...3.5).contains(Double(one.sound.count) / Narrator.rate))
-        // It takes a breath between two sentences.
-        #expect(two.sound.prefix(4800).allSatisfy { $0 == 0 } && one.sound.prefix(4800).contains { $0 != 0 })
-    }
-
-    @Test func theMacStopsAndGoesOnWithTheNext() async throws {
-        let mac = MacSpeaker()
-        let long = Take(mac, String(repeating: "This goes on and on. ", count: 40))
-        long.stop()
-        let next = Take(mac, "Yes.")
-        #expect(await soon(8) { next.end != nil } && !next.sound.isEmpty && long.ends == 0)
-    }
 }

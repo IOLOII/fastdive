@@ -16,7 +16,7 @@ private func soon(_ seconds: Double = 3, _ so: () -> Bool) async -> Bool {
 }
 
 /// A model that hums. Each sentence is a tenth of a second of silence, three pieces of sound and
-/// half a second of silence, as from Phonon.
+/// half a second of silence, as from the model.
 private final class Chorus: Vocal, @unchecked Sendable {
     /// The time between two pieces, in seconds.
     let pace: Double
@@ -29,12 +29,12 @@ private final class Chorus: Vocal, @unchecked Sendable {
 
     init(pace: Double = 0) { self.pace = pace }
 
-    func sound(of text: String, voice: String) async throws -> any AsyncSequence<[Float], any Error> {
+    func sound(of reading: Reading, voice: String) async throws -> any AsyncSequence<[Float], any Error> {
         let loud: Float = lock.withLock {
-            all.append(text)
+            all.append(reading.text)
             return Float(all.count) / 10
         }
-        if text == "Bad." { throw Trouble.odd("bad") }
+        if reading.text == "Bad." { throw Trouble.odd("bad") }
         let pieces = [[Float](repeating: 0.0001, count: 2400)] + Array(repeating: [Float](repeating: loud, count: 1920), count: 3) + [[Float](repeating: 0.0001, count: 12000)]
         var i = 0
         return AsyncThrowingStream(unfolding: { [self] in
@@ -125,56 +125,43 @@ struct NaturalTests {
     private var here: Pack { Pack([], from: URL(string: "http://127.0.0.1:9")!, in: home, name: "voice", settings: settings) }
     private func names() -> [String] { (FileManager.default.enumerator(atPath: home.path)?.allObjects as? [String] ?? []).sorted() }
 
-    /// What a narrator lets somebody hear. The Mac says -1.
+    /// What a narrator lets somebody hear.
     private final class Heard {
         var sound: [Int: [Float]] = [:]
         var whole: [Int] = []
-        /// The loudest sample tells who made a sentence.
-        func maker(_ n: Int) -> Float { (sound[n]?.contains(-1) == true) ? -1 : sound[n]?.max() ?? 0 }
+        /// The loudest sample tells which sentence it was.
+        func loud(_ n: Int) -> Float { sound[n]?.max() ?? 0 }
     }
 
-    private final class Mac: Speaker {
-        var texts: [String] = []
-        func warm() {}
-        func speak(_ text: String, first: Bool, sound: @escaping ([Float]) -> Void, end: @escaping (Trouble?) -> Void) -> () -> Void {
-            texts.append(text)
-            DispatchQueue.main.async {
-                sound([-1])
-                end(nil)
-            }
-            return {}
-        }
-    }
-
-    private func narrator(_ phonon: Phonon) -> (Narrator, Mac, Heard) {
-        let (mac, heard) = (Mac(), Heard())
-        let narrator = Narrator(mac: mac, ahead: { _ in 0 }) { n, piece in
+    private func narrator(_ natural: Natural) -> (Narrator, Heard) {
+        let heard = Heard()
+        let narrator = Narrator(ahead: { _ in 0 }) { n, piece in
             if piece.isEmpty { heard.whole.append(n) } else { heard.sound[n, default: []] += piece }
         }
-        narrator.model = PhononSpeaker(phonon, voice: "x")
-        return (narrator, mac, heard)
+        narrator.voice = NaturalSpeaker(natural, voice: "x")
+        return (narrator, heard)
     }
 
     // MARK: Speaking
 
     @Test func sentencesComeInOrderWithABreathBetweenThem() async {
-        let chorus = Chorus(), phonon = Phonon(here) { _ in chorus }
-        let (narrator, mac, heard) = narrator(phonon)
+        let chorus = Chorus(), natural = Natural(here) { _ in chorus }
+        let (narrator, heard) = narrator(natural)
         // It says something that nobody hears, so that the first real words come faster.
-        #expect(await soon { phonon.ready } && chorus.texts == ["Okay."])
-        for (n, text) in ["Sure, it is here.", "It is new,", "and it works."].enumerated() { narrator.say(text, n) }
-        #expect(await soon { heard.whole == [0, 1, 2] } && mac.texts.isEmpty && narrator.trouble == nil)
-        #expect(chorus.texts.dropFirst() == ["Sure, it is here.", "It is new,", "and it works."])
-        #expect([0, 1, 2].map(heard.maker) == [0.2, 0.3, 0.4])
+        #expect(await soon { natural.ready } && chorus.texts == ["Okay."])
+        for (n, text) in ["Sure, it is here.", "It is new,", "और यह ठीक है।"].enumerated() { narrator.say(text, n) }
+        #expect(await soon { heard.whole == [0, 1, 2] } && narrator.trouble == nil && !narrator.missed)
+        #expect(chorus.texts.dropFirst() == ["Sure, it is here.", "It is new,", "और यह ठीक है।"])
+        #expect([0, 1, 2].map(heard.loud) == [0.2, 0.3, 0.4])
         // The silence before the first word is gone but for a fiftieth of a second, and most of that after the last.
         let starts = [0, 1, 2].map { n in heard.sound[n]!.firstIndex { $0 > 0.1 }! }
-        #expect(starts == [480, 480 + 7680, 480 + 2880] && heard.sound[0]!.count == 480 + 5760 + 960)
+        #expect(starts == [480, 480 + 7200, 480 + 2880] && heard.sound[0]!.count == 480 + 5760 + 960)
     }
 
     @Test func soundComesBeforeTheSentenceIsWholeAndStopsAtOnce() async {
-        let chorus = Chorus(pace: 0.05), phonon = Phonon(here) { _ in chorus }
-        let speaker = PhononSpeaker(phonon, voice: "x")
-        #expect(await soon { phonon.ready })
+        let chorus = Chorus(pace: 0.05), natural = Natural(here) { _ in chorus }
+        let speaker = NaturalSpeaker(natural, voice: "x")
+        #expect(await soon { natural.ready })
         let before = chorus.counts
         var (sound, ends, next) = (0, 0, false)
         let stop = speaker.speak("One.", first: true, sound: { sound += $0.count }, end: { _ in ends += 1 })
@@ -187,61 +174,56 @@ struct NaturalTests {
         #expect(chorus.counts.whole == before.whole + 1)
     }
 
-    @Test func theMacSpeaksWhileTheVoiceIsMissingOrLoading() async throws {
+    @Test func itSpeaksAsSoonAsTheVoiceIsHere() async throws {
         let shelf = try await Shelf()
-        let chorus = Chorus(), phonon = Phonon(pack(shelf.url)) { _ in
+        let chorus = Chorus(), natural = Natural(pack(shelf.url)) { _ in
             try await Task.sleep(for: .seconds(0.3))
             return chorus
         }
-        var (narrator, mac, heard) = narrator(phonon)
+        let (narrator, heard) = narrator(natural)
         narrator.say("It is done.", 0)
-        #expect(await soon { heard.whole == [0] } && mac.texts == ["It is done."] && narrator.trouble == nil)
+        #expect(await soon(0.5) { heard.whole == [0] } && heard.sound.isEmpty && narrator.trouble == .absent && narrator.missed)
         shelf.put("deep/one", one)
         shelf.put("two", two)
-        phonon.pack.start()
-        #expect(await soon { phonon.pack.state == .here })
-        // It loads by itself now. An answer that the Mac began stays with the Mac.
+        natural.pack.start()
+        #expect(await soon { natural.pack.state == .here })
+        // It loads by itself now, and the next answer waits for that.
         narrator.stop()
-        (heard.whole, mac.texts) = ([], [])
+        heard.whole = []
         narrator.say("It is done.", 0)
-        #expect(await soon { phonon.ready })
-        narrator.say("And saved.", 1)
-        #expect(await soon { heard.whole == [0, 1] } && mac.texts == ["It is done.", "And saved."])
-        heard = Heard()
-        narrator.say("It is done.", 0)
-        #expect(await soon { chorus.texts.count == 2 } && mac.texts.count == 2 && narrator.trouble == nil)
+        #expect(!natural.ready)
+        #expect(await soon { heard.whole == [0] } && heard.loud(0) > 0 && narrator.trouble == nil && !narrator.missed)
         try FileManager.default.removeItem(at: home)
     }
 
-    @Test func theMacStepsInWhenTheModelFails() async {
-        let phonon = Phonon(here) { _ in Chorus() }
-        let (narrator, mac, heard) = narrator(phonon)
-        #expect(await soon { phonon.ready })
+    @Test func aModelThatFailsIsSilent() async {
+        let natural = Natural(here) { _ in Chorus() }
+        let (narrator, heard) = narrator(natural)
+        #expect(await soon { natural.ready })
         for (n, text) in ["Fine.", "Bad.", "More."].enumerated() { narrator.say(text, n) }
-        #expect(await soon { heard.whole.count == 3 } && mac.texts == ["Bad.", "More."] && narrator.trouble == .odd("bad"))
+        #expect(await soon { heard.whole.count == 3 } && heard.loud(0) > 0 && heard.sound[1] == nil && narrator.trouble == .odd("bad"))
         // One that does not load is no reason to get the files again, when they are good.
-        let never = Phonon(here) { _ in throw Trouble.odd("no") }
+        let never = Natural(here) { _ in throw Trouble.odd("no") }
         never.wake(for: "x")
         #expect(await soon { never.broken } && !never.ready)
     }
 
     @Test func itsMemoryIsFreeAfterAWhileWithoutWords() async {
         weak var model: Chorus?
-        let phonon = Phonon(here, rest: 0.4) { _ in
+        let natural = Natural(here, rest: 0.4) { _ in
             let new = Chorus()
             await MainActor.run { model = new }
             return new
         }
-        let speaker = PhononSpeaker(phonon, voice: "x")
-        #expect(await soon { phonon.ready } && model != nil)
+        let speaker = NaturalSpeaker(natural, voice: "x")
+        #expect(await soon { natural.ready } && model != nil)
         try? await Task.sleep(for: .milliseconds(250))
         // It is needed again, so it stays.
         speaker.warm()
         try? await Task.sleep(for: .milliseconds(250))
-        #expect(phonon.ready)
-        #expect(await soon { !phonon.ready && model == nil })
+        #expect(natural.ready)
+        #expect(await soon { !natural.ready && model == nil })
         // Now it is back in a moment, and an answer waits for it.
-        #expect(speaker.takes("It is done.", first: true))
         var sound = 0
         _ = speaker.speak("It is done.", first: true, sound: { sound += $0.count }, end: { _ in })
         #expect(await soon { sound > 0 })
@@ -249,22 +231,32 @@ struct NaturalTests {
 
     // MARK: Languages
 
-    @Test func oneForeignNameDoesNotChangeTheVoice() {
-        for text in ["Okay.", "Done, it’s saved.", "Playing Main Hoon Na.", "Sure, Paul Müller has it.", "It’s called नोट्स, and it’s open.", "Zoë moved it to München.", "3.", "That’s 240 dollars."] {
-            #expect(PhononSpeaker.isEnglish(text), "\(text)")
+    private func language(_ text: String, _ mine: [String] = ["en-IN", "hi-IN"], india: Bool = true) -> String? { Reading(text, mine: mine, india: india)?.language }
+
+    @Test func aSentenceIsReadInItsOwnLanguage() {
+        for text in ["Okay.", "Done, it’s saved.", "Playing Main Hoon Na.", "Sure, Paul Müller has it.", "It’s called नोट्स, and it’s open.", "Zoë moved it to München.", "3.", "That’s 240 dollars.", "Your battery is at forty percent."] {
+            #expect(language(text) == "en", "\(text)")
         }
-        for text in ["Theek hai, ho gaya.", "Haan, maine file bhej di hai.", "यह ठीक है।", "это готово", "好的。", "Isko kholo Paul."] {
-            #expect(!PhononSpeaker.isEnglish(text), "\(text)")
+        for text in ["हो गया।", "हो गया, file save हो गई है और meeting कल तीन बजे है।", "Meeting cancel कर दी।", "Theek hai, ho gaya.", "ফাইলটা সেভ হয়ে গেছে।", "கோப்பு சேமிக்கப்பட்டது.", "फाइल सेव्ह झाली आहे."] {
+            #expect(language(text) == "hi", "\(text)")
         }
-        #expect(PhononSpeaker.readable("It’s called नोट्स, Paul.").allSatisfy { $0.isASCII || $0 == "’" })
+        // Somebody in America asks how to say something elsewhere.
+        for (code, text) in ["fr": "La réunion est demain à trois heures.", "de": "Die Besprechung ist morgen um drei Uhr.", "es": "La reunión es mañana a las tres.", "vi": "Cuộc họp là vào ngày mai lúc ba giờ.", "tr": "Toplantı yarın saat üçte, dosya kaydedildi.",
+                             "ja": "会議は明日の三時です。", "ko": "회의는 내일 세 시입니다.", "ru": "Встреча завтра в три часа.", "uk": "Зустріч завтра о третій годині, файл збережено.", "ar": "الاجتماع غدا في الساعة الثالثة.", "el": "Η συνάντηση είναι αύριο στις τρεις."] {
+            #expect(language(text, ["en-US"], india: false) == code, "\(text)")
+        }
+        // Short words are in the person's own language.
+        #expect(language("C’est fait.", ["fr-FR"], india: false) == "fr" && language("Okay.", ["de-DE"], india: false) != nil)
+        // Its makers never taught it these.
+        for text in ["会议是明天三点。", "การประชุมคือพรุ่งนี้", "הפגישה מחר בשלוש", "میٹنگ کل تین بجے ہے"] { #expect(language(text) == nil, "\(text)") }
     }
 
-    @Test func anAnswerKeepsItsVoice() async {
-        let phonon = Phonon(here) { _ in Chorus() }
-        let speaker = PhononSpeaker(phonon, voice: "x")
-        #expect(await soon { phonon.ready })
-        #expect(["Theek hai.", "It is done."].enumerated().map { speaker.takes($1, first: $0 == 0) } == [false, false])
-        #expect(["Sure.", "Playing Dil Se.", "यह ठीक है।", "That means it is fine."].enumerated().map { speaker.takes($1, first: $0 == 0) } == [true, true, false, true])
+    @Test func aTextBecomesLettersThatTheVoiceKnows() {
+        #expect(Reading("Kannada: ಫೈಲ್ ಸೇವ್ ಆಗಿದೆ.", mine: ["en"], india: true)?.text == "Kannada: फैल् सेव् आगिदे.")
+        #expect(Reading("कुल 1,250 रुपए, और meeting 3:30 बजे है।", mine: ["en"], india: true)?.text.contains(#/[0-9]/#) == false)
+        #expect(Reading.plain("“Wait” – it’s… done") == "\"Wait\" - it's. done." && Reading.plain("Is it ?") == "Is it?")
+        #expect(Supertonic.halves("Well, this is one half, and this is the other one.") == ["Well, this is one half,", "and this is the other one."])
+        #expect(Supertonic.halves("一二三四、五六七八").joined() == "一二三四、五六七八")
     }
 
     @Test func textBecomesWhatSomebodyWouldSay() {
@@ -364,26 +356,27 @@ struct NaturalTests {
     }
 
     @Test func theFilesComeFromOneFixedPlace() {
-        let pack = Pack.phonon
-        #expect(pack.source.absoluteString.contains("/resolve/c2e998e269e4d4b51f74061faddb8450cd8f9a9a/") && pack.source.scheme == "https")
+        let pack = Pack.supertonic
+        #expect(pack.source.absoluteString.contains("/resolve/2b5b939dfa1bca362c5212dcafeb8aadde90b1bc") && pack.source.scheme == "https")
         #expect(pack.files.allSatisfy { $0.hash.count == 64 && $0.size > 0 } && Set(pack.files.map(\.hash)).count == pack.files.count)
-        #expect(Tongue.natural.voices.allSatisfy { voice in pack.files.contains { $0.path == "voices/\(voice.id).safetensors" } })
-        #expect(pack.megabytes == 135)
+        #expect(Tongue.natural.voices.allSatisfy { voice in pack.files.contains { $0.path == "voice_styles/\(voice.id).json" } })
+        #expect(pack.megabytes == 122 && Tongue.natural.voices[0].name.hasPrefix("Male"))
     }
 
     // MARK: The real voice
 
     /// Runs only where `FASTDIVE_VOICE` names a folder with the files.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["FASTDIVE_VOICE"] != nil))
-    func theRealVoiceAnswersFast() async throws {
+    func theRealVoiceAnswersFastInEveryLanguage() async throws {
         let folder = URL(filePath: ProcessInfo.processInfo.environment["FASTDIVE_VOICE"]!)
-        let phonon = Phonon(here) { _ in try await Phonon.load(folder) }
-        let speaker = PhononSpeaker(phonon, voice: Tongue.natural.voices[0].id)
+        let natural = Natural(here) { _ in try await Supertonic(folder) }
+        let speaker = NaturalSpeaker(natural, voice: Tongue.natural.voices[0].id)
         let began = Date()
-        #expect(await soon(60) { phonon.ready })
+        #expect(await soon(60) { natural.ready })
         print("loaded after \(Int(Date().timeIntervalSince(began) * 1000)) ms")
         var times: [Double] = []
-        for text in ["Okay, done.", "I’ve added the meeting to your calendar for tomorrow at three.", "Do you want me to send it to Paul as well?"] {
+        let long = "I’ve added the meeting to your calendar for tomorrow at three, and I told Paul about it, who says that he will bring the numbers from last month and the new plan for the shop in Delhi."
+        for text in ["Okay, done.", "Do you want me to send it to Paul as well?", "हो गया, file save हो गई है और meeting कल तीन बजे है।", "La réunion est demain à trois heures.", "会議は明日の三時です。", long] {
             let asked = Date()
             var (first, sound, over) = (Date?.none, [Float](), false)
             _ = speaker.speak(text, first: true, sound: {
@@ -392,11 +385,11 @@ struct NaturalTests {
             }, end: { over = $0 == nil })
             #expect(await soon(5) { over })
             times.append(first!.timeIntervalSince(asked))
-            // Somebody speaks 8 to 25 letters in a second.
-            #expect((8.0...25).contains(Double(text.count) / (Double(sound.count) / Narrator.rate)))
+            // Somebody who is quick says up to 25 letters in a second, and Japanese has few of them.
+            #expect((4.0...28).contains(Double(text.count) / (Double(sound.count) / Narrator.rate)), "\(text)")
             #expect(sound.max()! > 0.1 && sound.allSatisfy { abs($0) < 1 })
         }
-        print("first sound of the natural voice after", times.map { "\(Int($0 * 1000)) ms" }.joined(separator: ", "))
+        print("first sound after", times.map { "\(Int($0 * 1000)) ms" }.joined(separator: ", "))
         #expect(times.allSatisfy { $0 < 0.3 })
     }
 }

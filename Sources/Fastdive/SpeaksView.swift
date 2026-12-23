@@ -21,51 +21,49 @@ final class Speaks {
     private(set) var trying = false
     private(set) var problem: String?
     /// The natural voice, and whether it is here.
-    private let phonon = Phonon.own
-    var pack: Pack { phonon.pack }
-    /// It is not here yet, and the Mac's own voice speaks.
+    private let model = Natural.own
+    var pack: Pack { model.pack }
     var lacksPack: Bool { tongue == .natural && pack.state != .here }
 
-    /// Why the Mac's own voice stood in for the one that the person chose.
+    /// Why Fastdive was silent last time.
     var trouble: Trouble? { Mouth.here?.narrator.trouble }
     /// Its key is missing, or no good.
     var lacksKey: Bool { tongue.needsKey && (entry == nil || trouble == .key || trouble == .shut) }
-    var isBasic: Bool { tongue == .mac && Mouth.here?.mac.isBasic == true }
 
     /// The choice in a line, or what is wrong with it.
     var state: String {
         if tongue == .natural { return natural }
-        if let trouble { return "Your Mac’s own voice stood in. \(trouble.words(tongue.name))" }
-        if lacksKey { return "\(tongue.name) needs a key. Until then your Mac’s own voice speaks." }
-        if tongue != .mac { return "A voice from \(tongue.name), with your own key." }
-        return isBasic ? "Your Mac has only basic voices. Better ones are free." : "Your Mac’s own voice, for free."
+        if lacksKey { return "\(tongue.name) needs a key. Until then you can only read the answers." }
+        if let trouble { return "You could only read the last answer. \(trouble.words(tongue.name))" }
+        return "A voice from \(tongue.name), with your own key."
     }
 
     private var natural: String {
-        let what = "a natural voice, \(pack.megabytes) MB, from Hugging Face"
-        let until = "Until then your Mac’s own voice speaks."
+        let what = "its voice, \(pack.megabytes) MB, from Hugging Face", until = "Until then you can read its answers."
         switch pack.state {
-        case .away: return comes ? "When you press Start, Fastdive gets \(what). \(until)" : "It isn’t on this Mac, so your Mac’s own voice speaks. You can get \(what)."
+        case .away: return comes ? "When you press Start, Fastdive gets \(what). \(until)" : "Its voice isn’t on this Mac, so you can only read its answers. You can get \(what)."
         case .coming(let percent): return "Getting \(what). \(percent)% is here. \(until)"
         case .waiting: return "Waiting to get \(what). Your Mac is offline, or its network has a data limit. \(until)"
         case .late(let why): return "Could not get \(what) yet (\(why)). Fastdive tries again by itself. \(until)"
         case .here: break
         }
-        if phonon.broken { return "It does not run on this Mac, so your Mac’s own voice speaks." }
-        if trouble != nil { return "It had a problem, so your Mac’s own voice stood in. It comes back by itself." }
-        return "A natural voice that runs on this Mac, for free."
+        if model.broken { return "Its voice does not run on this Mac, so you can only read its answers. You can choose another one." }
+        if model.settling { return "Your Mac makes the voice ready. This takes about half a minute, once." }
+        if trouble == .foreign { return "It could not say the last answer, because it does not know that language yet." }
+        if trouble != nil { return "The voice had a problem, so you could only read the last answer. It comes back by itself." }
+        return "One natural voice for all languages. It runs on this Mac, for free."
     }
 
-    /// The natural voice comes by itself for somebody who speaks English, because it knows nothing else.
-    private var comes: Bool { tongue == .natural && !pack.unwanted && Locale.preferredLanguages.contains { $0.hasPrefix("en") } }
+    /// The natural voice comes by itself, unless the person did not want it.
+    private var comes: Bool { tongue == .natural && !pack.unwanted }
 
     func fetch() { if comes { pack.start() } }
 
     func look() {
         (entry, voice) = (tongue.entry, tongue.voice)
-        voices = tongue == .mac ? [("", "The best one")] + (Mouth.here?.mac.choices ?? []) : tongue.voices
+        voices = tongue.voices
         if !voices.contains(where: { $0.id == voice }) {
-            // It is one that the person made, or it is gone from this Mac.
+            // It is one that the person made.
             if tongue == .elevenlabs { voices.append((voice, "Your own voice")) } else { voice = voices.first?.id ?? "" }
         }
         let now = tongue
@@ -127,6 +125,7 @@ final class Speaks {
             mouth.open()
             mouth.say("Okay, that’s done.")
             mouth.say("Your notes are in the folder, and I moved the meeting to three.")
+            if Locale.current.region == .india { mouth.say("और Hindi में भी यही आवाज़ है।") }
         }
     }
 }
@@ -167,11 +166,9 @@ struct VoicesView: View {
             detail(speaks.tongue.goes)
             if speaks.lacksKey { ask } else if speaks.lacksPack { arrival } else { choice }
             if speaks.trouble != nil, !speaks.lacksKey, !speaks.lacksPack { detail(speaks.state) }
-            if speaks.isBasic { better }
         }
         .padding(16)
-        // Five names of the same width need this much.
-        .frame(width: 500, alignment: .leading)
+        .frame(width: 440, alignment: .leading)
         .onAppear { speaks.look() }
     }
 
@@ -205,15 +202,6 @@ struct VoicesView: View {
             SecureField("Key", text: $speaks.key).onSubmit { speaks.tryKey() }.textFieldStyle(.roundedBorder)
             if speaks.trying { ProgressView().controlSize(.small) } else { Button("Connect") { speaks.tryKey() }.disabled(speaks.key.isEmpty) }
             if let page = speaks.tongue.page { Link("Get a Key", destination: page) }
-        }
-    }
-
-    /// macOS brings only its basic voices along.
-    private var better: some View {
-        HStack(alignment: .top, spacing: 8) {
-            detail("This Mac has only basic voices. Better ones are free: in System Settings, open Accessibility, then Read & Speak. Click the info button next to System voice and download one marked Premium or Enhanced.")
-            Spacer(minLength: 8)
-            Button("Open Settings") { NSWorkspace.shared.open(MacSpeaker.settings) }.fixedSize()
         }
     }
 }

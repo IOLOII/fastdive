@@ -2,7 +2,7 @@ import AVFoundation
 import FastdiveKit
 import Observation
 
-/// Speaks Fastdive's answers, with a voice model or with the Mac's own voice.
+/// Speaks Fastdive's answers with the voice that the person chose.
 ///
 /// It plays the sound itself. So it knows at every moment how loud it is, how far it has come
 /// and when it is really quiet, and `Echo` can tell it from the person.
@@ -20,7 +20,6 @@ final class Mouth {
     @ObservationIgnored var onQuiet: (() -> Void)?
 
     @ObservationIgnored let throat: Throat
-    @ObservationIgnored let mac = MacSpeaker()
     @ObservationIgnored let narrator: Narrator
     @ObservationIgnored private let echo: Echo
     @ObservationIgnored private var getting: Task<Void, Never>?
@@ -31,25 +30,22 @@ final class Mouth {
         self.echo = echo
         let throat = Throat(echo, phone: phone)
         self.throat = throat
-        narrator = Narrator(mac: mac, ahead: { throat.ahead(of: $0) }, sound: { throat.add($1, to: $0) })
+        narrator = Narrator(ahead: { throat.ahead(of: $0) }, sound: { throat.add($1, to: $0) })
         if phone == nil { Self.here = self }
     }
 
     /// Takes the voice that the person chose, and wakes it.
     func prepare() {
-        mac.pick = Tongue.mac.voice
-        mac.warm()
         getting = Task { [getting] in
             await getting?.value
-            narrator.model = await Tongue.chosen.speaker()
+            narrator.voice = await Tongue.chosen.speaker()
         }
     }
 
     /// Waits for the voice that `prepare` takes.
     func ready() async { await getting?.value }
 
-    /// Opens the speakers and the connection to a voice model, because there may be something to
-    /// say soon.
+    /// Opens the speakers and wakes the voice, because there may be something to say soon.
     func open() {
         throat.open()
         narrator.warm()
@@ -85,9 +81,11 @@ final class Mouth {
     /// When its last sound reached the microphone.
     var quiet: Date { Date() + throat.end + echo.late - CACurrentMediaTime() }
 
-    /// The words that it said since then, in the letters that the recognizer uses.
-    func said(since: Date) -> String {
-        throat.words(last: quiet.timeIntervalSince(since)).applyingTransform(StringTransform("Any-Latin; Latin-ASCII"), reverse: false) ?? ""
+    /// The words that it said since then, in the letters of `heard` if the recognizer wrote some.
+    func said(since: Date, like heard: String = "") -> String {
+        let words = throat.words(last: quiet.timeIntervalSince(since))
+        guard heard.unicodeScalars.contains(where: { $0.properties.isAlphabetic && $0.value < 0x250 }) else { return words }
+        return Talk.shown(words, to: heard).applyingTransform(StringTransform("Any-Latin; Latin-ASCII"), reverse: false) ?? ""
     }
 
     /// Follows the sound, for the face and for the end of it.

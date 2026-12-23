@@ -1,9 +1,9 @@
 import Foundation
 
-/// The natural voice: a small model that sounds like a person, runs on this Mac, costs nothing and
-/// needs no key. It knows only English, so the Mac's own voice says the rest.
+/// The natural voice: a model that sounds like a person, runs on this Mac, costs nothing and needs
+/// no key. It is the same speaker in every language.
 @MainActor
-final class PhononSpeaker: Speaker {
+final class NaturalSpeaker: Speaker {
     private struct Line {
         let id: Int
         let text: String
@@ -13,41 +13,28 @@ final class PhononSpeaker: Speaker {
         let end: (Trouble?) -> Void
     }
 
-    private let phonon: Phonon
+    private let natural: Natural
     private let voice: String
     /// Sentences whose sound is still to be made, and the one that is being made.
     private var lines: [Line] = []
     private var count = 0
     private var before = ""
     private var making = false
-    /// It has begun with this answer, so it goes on with it.
-    private var mine = false
 
-    init(_ phonon: Phonon, voice: String) {
-        (self.phonon, self.voice) = (phonon, voice)
+    init(_ natural: Natural, voice: String) {
+        (self.natural, self.voice) = (natural, voice)
         warm()
     }
 
-    func warm() { phonon.wake(for: voice) }
-
-    /// An answer keeps the voice that it began with. Only a whole sentence in another language goes
-    /// to the Mac's.
-    func takes(_ text: String, first: Bool) -> Bool {
-        let english = Self.isEnglish(text)
-        if first {
-            warm()
-            mine = english && phonon.ready
-        }
-        return mine && english
-    }
+    func warm() { natural.wake(for: voice) }
 
     func speak(_ text: String, first: Bool, sound: @escaping ([Float]) -> Void, end: @escaping (Trouble?) -> Void) -> () -> Void {
         count += 1
         let id = count
         // People breathe between two sentences, and less within one.
-        let pause = first ? 0 : before.last.map { ".!?…".contains($0) } == true ? 0.32 : 0.12
+        let pause = first ? 0 : before.last.map { ".!?…।".contains($0) } == true ? 0.3 : 0.12
         before = text
-        lines.append(Line(id: id, text: Self.readable(text), pause: pause, sound: sound, end: end))
+        lines.append(Line(id: id, text: text, pause: pause, sound: sound, end: end))
         if !making {
             making = true
             Task { await make() }
@@ -61,7 +48,8 @@ final class PhononSpeaker: Speaker {
             var breath = Breath(pause: line.pause)
             var trouble: Trouble?
             do {
-                for try await piece in try await phonon.sound(of: line.text, voice: voice) {
+                guard let reading = await Reading.of(line.text) else { throw Trouble.foreign }
+                for try await piece in try await natural.sound(of: reading, voice: voice) {
                     guard lines.first?.id == line.id else { break }
                     let sound = breath.add(piece)
                     if !sound.isEmpty { line.sound(sound) }
@@ -76,30 +64,10 @@ final class PhononSpeaker: Speaker {
         }
         making = false
     }
-
-    // MARK: Words
-
-    /// Whether the words are English, whatever the names among them are.
-    static func isEnglish(_ text: String) -> Bool {
-        let words = text.split(separator: " ")
-        let plain = words.enumerated().filter { i, word in isLatin(word) && (i == 0 || word.first?.isUppercase != true) }.map(\.element)
-        guard words.filter({ !isLatin($0) }).count * 2 < max(words.count, 1) else { return false }
-        let rest = plain.joined(separator: " ")
-        return !Talk.isHindi(rest) && MacSpeaker.language(of: rest) == "en"
-    }
-
-    private static func isLatin(_ word: some StringProtocol) -> Bool { !word.unicodeScalars.contains { $0.properties.isAlphabetic && $0.value >= 0x300 } }
-
-    /// The text in the letters that the model knows.
-    static func readable(_ text: String) -> String {
-        text.spoken.split(separator: " ").map { word in
-            isLatin(word) ? String(word) : word.applyingTransform(StringTransform("Any-Latin; Latin-ASCII"), reverse: false) ?? ""
-        }.joined(separator: " ")
-    }
 }
 
-/// Cuts the silence around a sentence. The model leaves a tenth of a second before each one and up
-/// to three quarters after it, and people wait less for each other.
+/// Cuts the silence around a sentence. The model leaves up to half a second on both sides, and
+/// people wait less for each other.
 struct Breath {
     /// The silence before the sentence, in seconds.
     let pause: Double

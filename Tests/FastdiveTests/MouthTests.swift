@@ -62,7 +62,7 @@ struct MouthTests {
 
     @Test func soundLeavesBeforeTheSentenceIsWholeAndInOrder() async {
         let hum = Hum()
-        mouth.narrator.model = hum
+        mouth.narrator.voice = hum
         var quiet = false
         mouth.onQuiet = { quiet = true }
         mouth.say("one")
@@ -82,12 +82,12 @@ struct MouthTests {
         // A call takes a fiftieth of a second at a time, at 24000 samples a second.
         #expect(line.pieces == [960])
         // `Echo` knows that this was its own voice.
-        #expect(mouth.said(since: Date() - 3) == "one two")
+        #expect(mouth.said(since: Date() - 3, like: "one") == "one two")
     }
 
     @Test func itStopsAtOnceAndEndsTheRequest() async {
         let hum = Hum()
-        mouth.narrator.model = hum
+        mouth.narrator.voice = hum
         mouth.say("one")
         #expect(await soon(1) { line.loud() != nil })
         mouth.held = true
@@ -110,7 +110,7 @@ struct MouthTests {
         #expect(heard.count > 9000 && heard.allSatisfy { $0 > 8191 })
     }
 
-    @Test func theMacSpeaksIntoACallInstead() async {
+    @Test func aVoiceThatFailsLeavesTheWordsToRead() async {
         final class Broken: Speaker {
             func warm() {}
             func speak(_ text: String, first: Bool, sound: @escaping ([Float]) -> Void, end: @escaping (Trouble?) -> Void) -> () -> Void {
@@ -118,27 +118,20 @@ struct MouthTests {
                 return {}
             }
         }
-        mouth.narrator.model = Broken()
+        mouth.narrator.voice = Broken()
+        var quiet = false
+        mouth.onQuiet = { quiet = true }
         mouth.say("Hello there.")
-        #expect(await soon(5) { line.loud() != nil } && mouth.narrator.trouble == .offline)
-        #expect(await soon(5) { !mouth.busy })
+        #expect(await soon(1) { quiet } && !mouth.busy && line.loud() == nil)
+        #expect(mouth.narrator.trouble == .offline && mouth.narrator.missed)
     }
 
-    @Test func aFreeVoiceAnswersFast() async {
-        mouth.mac.warm()
-        mouth.open()
-        try? await Task.sleep(for: .seconds(2))
-        var times: [Double] = []
-        for text in ["Okay, done.", "I’ve added the meeting to your calendar for tomorrow at three.", "Do you want me to send it to Paul as well?"] {
-            // The clock of a call runs a little ahead, so this counts samples and not seconds.
-            let (place, began) = (line.sound.count, CACurrentMediaTime())
-            mouth.say(text)
-            #expect(await soon(3) { line.loud(from: place) != nil })
-            times.append(CACurrentMediaTime() - began)
-            mouth.hush()
-            try? await Task.sleep(for: .milliseconds(200))
-        }
-        print("first sound of the Mac after", times.map { "\(Int($0 * 1000)) ms" }.joined(separator: ", "))
-        #expect(times.allSatisfy { $0 < 0.3 })
+    @Test func itKnowsItsOwnHindiInEitherLetters() async {
+        mouth.narrator.voice = Hum()
+        mouth.say("हो गया।")
+        #expect(await soon(1) { line.loud() != nil })
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(mouth.said(since: Date() - 3, like: "kya hua").lowercased().hasPrefix("ho") && mouth.said(since: Date() - 3, like: "क्या").hasPrefix("हो"))
+        mouth.hush()
     }
 }

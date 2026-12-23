@@ -19,7 +19,8 @@ you speak ─► Voice ─► engine ─► Claude (one warm session, Sonnet 5.6
 Nothing waits for its turn.
 
 - Claude Code is already running when you speak.
-- The natural voice runs on the Neural Engine. In our tests, its first sound came 37 ms after the words (median), and 218 ms when it had to be loaded into memory first. It makes sound while Claude still writes.
+- The voice runs on the Neural Engine, and makes a whole sentence at once. In our tests, the sound was there 50 to 140 ms after the words, in every language, and about a fifth of a second later when the voice had to be loaded into memory first. It speaks while Claude still writes.
+- Claude writes Hindi in Devanagari, because the voice reads it right only like that. `core/src/latin.rt` shows it in the letters that people type.
 - The list and the picture of the screen go with your words, so Claude's first answer is a step and not a look around.
 - Each step runs as soon as it is complete, while Claude still writes the next one.
 - The screen is read while you fall silent, so it's ready when your words are.

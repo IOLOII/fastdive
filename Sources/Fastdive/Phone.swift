@@ -231,7 +231,7 @@ final class Phone: Caller {
 
     func ends(_ text: String) {
         limit?.cancel()
-        send(text)
+        send(dive.shown(text))
     }
 
     // MARK: Calls
@@ -242,6 +242,7 @@ final class Phone: Caller {
         let call = Call(wire, names: dive.names)
         call.onRequest = { [weak self, unowned call] in self?.ask($0, call: call) }
         call.onAsk = { [weak self] in self?.asks($0, $1, grave: true) }
+        call.onMiss = { [weak self] in if let self { send(dive.shown($0)) } }
         call.onStop = { [weak self] in if self?.dive.caller != nil { self?.dive.stop() } }
         call.onClose = { [weak self, unowned call] in
             guard let self else { return }

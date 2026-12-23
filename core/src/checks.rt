@@ -6,6 +6,7 @@ use crate::base64;
 use crate::engine::{Engine, Out};
 use crate::face::{Face, Mood};
 use crate::json::{self, Value};
+use crate::latin;
 use crate::motion;
 use crate::name;
 use crate::quick;
@@ -39,6 +40,7 @@ pub fn run() -> Vec<&'static str> {
     check(a_pause_is_not_always_the_end(), "a pause is not always the end");
     check(nods_and_hushes_are_heard(), "nods and hushes are heard");
     check(it_knows_its_own_words(), "it knows its own words");
+    check(hindi_reads_as_people_type_it(), "Hindi reads as people type it");
     check(steps_are_read_as_they_are_written(), "steps are read as they are written");
     check(the_pointer_lands_on_the_target(), "the pointer lands on the target");
     check(the_face_is_steady(), "the face is steady");
@@ -302,6 +304,22 @@ fn nods_and_hushes_are_heard() -> bool {
         && ["", "okay open it", "no", "haan bhej do", "that is good to know, thanks"].iter().all(|s| talk::nod(s) == Nod::No)
         && ["Stop.", "stop now", "design stop", "ruko", "ok bas", "that is enough", "रुको।"].iter().all(|s| talk::is_hush(s))
         && !["don’t stop", "stop the timer", "ruko mat", "", "tell me where the next bus will stop"].iter().any(|s| talk::is_hush(s))
+}
+
+fn hindi_reads_as_people_type_it() -> bool {
+    let pairs = [
+        ("यह वाला ठीक से सुनाई नहीं दिया, दोबारा बोलो।", "Ye wala theek se sunai nahi diya, dobara bolo."),
+        ("हो गया, file save हो गई है और meeting कल तीन बजे है।", "Ho gaya, file save ho gayi hai aur meeting kal teen baje hai."),
+        ("मैंने Paul को message भेज दिया है।", "Maine Paul ko message bhej diya hai."),
+        ("एक मिनट, मैं अभी Chrome खोलता हूँ।", "Ek minat, main abhi Chrome kholta hoon."),
+        ("मतलब समझना आसान है, करना नहीं।", "Matlab samajhna aasan hai, karna nahi."),
+        ("आपकी चाय गरम है! क्या चाहिए?", "Aapki chai garam hai! Kya chahiye?"),
+        ("काम ५ बजे तक। नमस्ते, मित्र।", "Kaam 5 baje tak. Namaste, mitra."),
+        // Letters of both kinds in one word.
+        ("Reply में bolीge, OK?", "Reply mein bolige, OK?"),
+    ];
+    let keeps = |text: &str, ask: &str| latin::shown(text, ask) == text;
+    pairs.iter().all(|(own, easy)| latin::shown(own, "kya hua") == *easy) && keeps("Hello in Hindi is नमस्ते.", "how do I say hello") && keeps("यह ठीक है।", "क्या हुआ") && keeps("C’est fait, à demain.", "ok")
 }
 
 /// The first words of each are its own, from the speakers, as the recognizer wrote them.
@@ -612,7 +630,7 @@ fn long_jobs_say_so() -> bool {
         let order = p.done.iter().position(|v| v.get("do").str() == "where") < p.done.iter().position(|v| v.get("do").str() == "speak");
         (first, order, p.aloud().join("|"))
     };
-    says("fill in the form") == (true, true, String::from("On it.")) && says("ye form bhar do yaar") == (true, true, String::from("Dekhta hoon.")) && says("remplis le formulaire").2.is_empty()
+    says("fill in the form") == (true, true, String::from("On it.")) && says("ye form bhar do yaar") == (true, true, String::from("देखता हूँ।")) && says("remplis le formulaire").2.is_empty()
 }
 
 fn a_guess_saves_time_and_shows_nothing() -> bool {

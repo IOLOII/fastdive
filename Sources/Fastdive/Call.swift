@@ -8,6 +8,8 @@ final class Call: Caller {
     /// A question that only a text can answer.
     var onAsk: ((String, String) -> Void)?
     var onStop: (() -> Void)?
+    /// The voice failed, so these words have to go another way.
+    var onMiss: ((String) -> Void)?
     var onClose: (() -> Void)?
     private(set) var open = true
 
@@ -112,6 +114,10 @@ final class Call: Caller {
         // Most answers were said while they were written.
         let start = Self.letters(text).prefix(12)
         if start.isEmpty || !spoken.contains(start) { mouth.say(text) }
+        Task {
+            while mouth.busy { try? await Task.sleep(for: .milliseconds(200)) }
+            if mouth.narrator.missed, !working { onMiss?(text) }
+        }
     }
 
     private static func letters(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
