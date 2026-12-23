@@ -5,7 +5,8 @@
 - Site: https://fastdive.velofy.co/
 - Source: https://github.com/velofy/fastdive (Apache 2.0)
 - Mac: https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg (macOS 26 or later, Apple silicon, not notarised by Apple)
-- Thinks with: your own Claude Code (the default, with Sonnet 5.6), or your own key for the Claude API or Google Gemini
+- Thinks with: your own Claude Code (the default, with Sonnet 5.6), or your own key for the Claude API, Google Gemini or OpenAI
+- Speaks with: the best voice on the Mac (the default, free), or a natural voice from OpenAI, Google or ElevenLabs with your own key
 - Speed: plain requests such as "click Save", "scroll down" and "new tab" need no model and run less than half a second after the last word. Others start at the first short silence.
 - Needs: the microphone, Accessibility and Screen Recording permissions
 - Languages: English, Hindi and a mix of both in one sentence, and the other languages of macOS dictation
