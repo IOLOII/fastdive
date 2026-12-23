@@ -13,6 +13,8 @@ rm -f .build/release/Fastdive .build/release/fastdive-probe
 swift build -c release
 .build/release/fastdive-probe icons dist/icons
 iconutil -c icns dist/icons/Fastdive.iconset -o "$app/Contents/Resources/Fastdive.icns"
+# Only the program. FluidAudio also builds LuxTtsG2pResources.bundle, which nothing here uses and
+# which has data under the GPL. It must stay out of the app.
 cp .build/release/Fastdive "$app/Contents/MacOS/Fastdive"
 strip -x "$app/Contents/MacOS/Fastdive"
 cp dist/icons/MenuBar.png LICENSE NOTICE "$app/Contents/Resources/"
