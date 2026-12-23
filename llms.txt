@@ -11,5 +11,6 @@
 - Languages: English, Hindi and a mix of both in one sentence, and the other languages of macOS dictation
 - Privacy: speech becomes text on the Mac. A picture of the screen and the names of its controls go to the chosen model when you ask. Velofy gets nothing.
 - Install: download Fastdive-mac.dmg and SHA256SUMS from https://github.com/velofy/fastdive/releases/latest/download/, run "shasum -a 256 -c SHA256SUMS", copy Fastdive.app from the disk image to /Applications and open it. Apple has not notarised it, so ask before you open it. The person allows the microphone, Accessibility and Screen Recording.
+- Phone line: with a shared line from Chert (https://chert.dev/, a separate paid service), you can text or FaceTime Fastdive. It acts only on texts from your number, and takes a yes for risky steps only by text. Setup: https://github.com/velofy/fastdive#call-your-mac
 - Help: https://github.com/velofy/fastdive#if-something-doesnt-work
 - Compared with OpenAI's Skydive: https://fastdive.velofy.co/#skydive
