@@ -33,28 +33,24 @@ Fastdive is a small companion for the Mac: a pointer with a face. It's always li
 
 You need a Mac with Apple silicon and macOS 26 or later.
 
-### Let Claude Code do it
+Paste this into Terminal:
 
-Paste this into [Claude Code](https://code.claude.com/docs):
-
-```text
-Install Fastdive on this Mac and get it running. It's a free, open source voice companion that works through my Claude Code: https://github.com/velofy/fastdive
-
-1. Check that this Mac has Apple silicon and macOS 26 or later. If not, stop and tell me.
-2. In a new temporary folder, download Fastdive-mac.dmg and SHA256SUMS from https://github.com/velofy/fastdive/releases/latest/download/ and run "shasum -a 256 -c SHA256SUMS". Stop if the check fails.
-3. If Fastdive is running, quit it. Open the disk image, copy Fastdive.app to /Applications in place of any older copy, eject the image and delete the temporary folder.
-4. Run "claude auth status" without showing my account details. If I'm not signed in, ask me to run "claude auth login" myself.
-5. Tell me that Apple hasn't notarised Fastdive, and ask me before you open it.
-6. Open it. Its setup window asks for the microphone, Accessibility and Screen Recording. Ask me to allow all three myself, and to reopen Fastdive after Screen Recording. Don't change privacy settings for me.
-7. When it runs, tell me to say: "Fastdive, what is this?"
+```sh
+curl -fsSL https://fastdive.velofy.co/install.sh | sh
 ```
 
-### Or do it by hand
+[The script](https://fastdive.velofy.co/install.sh) downloads the newest release, checks its checksum and signature, puts Fastdive in Applications and opens it. Run it again to update.
 
-1. **[Download Fastdive](https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg)**, open the file and drag Fastdive to Applications.
-2. **Open it.** Apple hasn't notarised it, so macOS blocks the first start. Open System Settings, go to Privacy & Security, scroll down and choose **Open Anyway**.
-3. **Connect it.** Fastdive finds your Claude Code by itself. If it isn't there, the setup window has a button that installs it and one to sign in.
-4. **Allow three things** in the setup window. After Screen Recording, reopen Fastdive.
+Or use Homebrew:
+
+```sh
+brew install --cask velofy/tap/fastdive
+```
+
+Then:
+
+1. **Connect it.** Fastdive finds your Claude Code by itself. If it isn't there, the setup window has a button that installs it and one to sign in.
+2. **Allow three things** in the setup window. After Screen Recording, reopen Fastdive.
 
 | Permission | What for |
 | --- | --- |
@@ -63,6 +59,29 @@ Install Fastdive on this Mac and get it running. It's a free, open source voice 
 | Screen Recording | To see what's on the screen when you ask. |
 
 Now say **"Fastdive, what is this?"**
+
+### Or let Claude Code do it
+
+Paste this into [Claude Code](https://code.claude.com/docs):
+
+```text
+Install Fastdive on this Mac and get it running. It's a free, open source voice companion that works through my Claude Code: https://github.com/velofy/fastdive
+
+1. Check that this Mac has Apple silicon and macOS 26 or later. If not, stop and tell me.
+2. Read https://fastdive.velofy.co/install.sh. It downloads the newest release from GitHub, checks its checksum and signature, and puts Fastdive in Applications. Tell me that Apple hasn't notarised Fastdive, and ask me before you go on.
+3. Run it without opening the app yet: curl -fsSL https://fastdive.velofy.co/install.sh | FASTDIVE_QUIET=1 sh
+4. Run "claude auth status" without showing my account details. If I'm not signed in, ask me to run "claude auth login" myself.
+5. Open Fastdive. Its setup window asks for the microphone, Accessibility and Screen Recording. Ask me to allow all three myself, and to reopen Fastdive after Screen Recording. Don't change privacy settings for me.
+6. When it runs, tell me to say: "Fastdive, what is this?"
+```
+
+### Why does macOS warn me about the disk image?
+
+Apple hasn't notarised Fastdive, which means that Apple hasn't checked it. Browsers mark what they download, and macOS stops a marked app that Apple hasn't checked. It says so about any such app, whatever is in it.
+
+`curl` doesn't mark its files, and Velofy's Homebrew tap takes the mark off. You then trust Velofy instead of Apple's check, so both make sure that you get the released file, and [the source](https://github.com/velofy/fastdive) is open.
+
+If you still prefer the [disk image](https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg): drag Fastdive to Applications, open it and click **Done** in the warning, not Move to Trash. Then open System Settings, go to Privacy & Security, scroll down and choose **Open Anyway**.
 
 ## Things to say
 
