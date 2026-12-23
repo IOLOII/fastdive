@@ -35,7 +35,7 @@
   <canvas class="pointer" aria-hidden="true"></canvas>
   <header class="top wrap">
     <a class="brand" href="./" aria-label="Fastdive, home"><svg width="32" height="32" aria-hidden="true" focusable="false"><use href="#face"/></svg>Fastdive</a>
-    <nav aria-label="Page"><a href="#rules">The rules</a><a href="#skydive">Beside Skydive</a><a href="#pro">Pro</a><a href="https://github.com/velofy/fastdive">Source</a><button type="button" class="switch needs-js" aria-label="Switch the light"><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#light"/></svg></button></nav>
+    <nav aria-label="Page"><a href="#rules">The rules</a><a href="#pricing">Pricing</a><a href="https://github.com/velofy/fastdive">Source</a><button type="button" class="switch needs-js" aria-label="Switch the light"><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#light"/></svg></button></nav>
   </header>
   <main id="main" class="hero wrap">
     <h1>Talk to your Mac and <span>watch it&nbsp;work</span></h1>
@@ -129,25 +129,6 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   </dl>
 </section>
 
-<section class="beside wrap" id="skydive" aria-labelledby="h-beside">
-  <h2 id="h-beside">Beside OpenAI’s&nbsp;Skydive</h2>
-  <div class="table" tabindex="0" role="region" aria-labelledby="h-beside"><table>
-    <thead><tr><td></td><th scope="col">Fastdive</th><th scope="col">Skydive</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">You need</th><td>The Claude plan you have, or a key</td><td>ChatGPT Pro or Business Premium</td></tr>
-      <tr><th scope="row">Time each week</th><td>As much as your plan or key gives</td><td>5 to 25 hours at default speed</td></tr>
-      <tr><th scope="row">While you’re silent</th><td>Costs nothing</td><td>Counts toward your hours</td></tr>
-      <tr><th scope="row">Your voice</th><td>Turned into text on your Mac</td><td>Goes to OpenAI as sound, not stored</td></tr>
-      <tr><th scope="row">Your screen</th><td>A picture when you ask and after each step</td><td>Live video of the whole desktop</td></tr>
-      <tr><th scope="row">It answers</th><td>Aloud, in writing and in drawings</td><td>In writing and in drawings</td></tr>
-      <tr><th scope="row">Before it sends</th><td>Waits for your click</td><td>Pauses a few seconds for your review</td></tr>
-      <tr><th scope="row">Runs on</th><td>Mac</td><td>Mac and Windows</td></tr>
-      <tr><th scope="row">Source</th><td>Open, Apache 2.0</td><td>Closed</td></tr>
-    </tbody>
-  </table></div>
-  <p class="small">Live video lets Skydive react to things that move. Fastdive looks before and after its steps. From <a href="https://openai.com/index/meet-skydive/">OpenAI’s announcement</a> and <a href="https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows">help page</a>, 23 December 2026.</p>
-</section>
-
 <section class="get panel room" id="download" data-ink="rust" data-mood="listening" data-fixed data-free="top" aria-labelledby="h-get">
   <canvas class="field" aria-hidden="true"></canvas>
   <canvas class="pointer" aria-hidden="true"></canvas>
@@ -197,19 +178,35 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
   </figure>
 </section>
 
-<section class="pro panel" id="pro" data-ink="thinking" data-free="corner" aria-labelledby="h-pro">
+<section class="pricing panel" id="pricing" data-ink="happy" data-free="corner" aria-labelledby="h-pricing">
   <canvas class="field" aria-hidden="true"></canvas>
   <div class="wrap">
-    <div>
-      <h2 id="h-pro">No&nbsp;keys, no&nbsp;AI&nbsp;bill</h2>
-      <p class="lead">That’s the plan for Fastdive Pro. The AI is on us, and you just&nbsp;talk.</p>
-      <p class="actions"><a class="btn" href="https://cal.com/anishfyi">Book a call</a></p>
-      <p class="small">Pro isn’t out yet. Tell us what you’d use it for, and be among the first to try&nbsp;it.</p>
-    </div>
-    <dl>
-      <div><dt>Free, today</dt><dd>The whole app, open source. It thinks with your own Claude Code or your&nbsp;own&nbsp;key.</dd></div>
-      <div><dt>Pro, planned</dt><dd>Velofy pays for the AI. No key, no Claude plan, and faster answers are&nbsp;the&nbsp;goal.</dd></div>
-    </dl>
+  <h2 id="h-pricing">Free, or with the AI <span class="mark">on&nbsp;us</span></h2>
+  <p class="lead">Free is here now. Pro and Max are planned: book a call to be among the first.</p>
+  <ul class="plans">
+    <li>
+      <h3>Free</h3>
+      <p class="price">$0</p>
+      <p class="small">The whole app, open source</p>
+      <ul><li>Thinks with your Claude Code or your&nbsp;own&nbsp;key</li><li>Ten voices, in 31 languages</li><li>No limits from us</li></ul>
+      <button type="button" class="btn quiet needs-js" data-copy="#line" data-then="Paste it into Terminal."><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy to install</span></button>
+    </li>
+    <li>
+      <h3>Pro</h3>
+      <p class="price">$20 <span>a month</span></p>
+      <p class="small">Or $16 a month, billed yearly</p>
+      <ul><li>Everything in Free</li><li>The AI is included: no key, no Claude plan</li><li>For every day</li></ul>
+      <a class="btn" href="https://cal.com/anishfyi" aria-label="Book a call about Pro">Book a call</a>
+    </li>
+    <li>
+      <h3>Max</h3>
+      <p class="price">$100 <span>a month</span></p>
+      <p class="small">Or $80 a month, billed yearly</p>
+      <ul><li>Everything in Pro</li><li>Five times as much use</li><li>For all day, every day</li></ul>
+      <a class="btn quiet" href="https://cal.com/anishfyi" aria-label="Book a call about Max">Book a call</a>
+    </li>
+  </ul>
+  <p class="small">Planned prices for Pro and Max, in US dollars. Faster answers are a goal for&nbsp;both.</p>
   </div>
 </section>
 

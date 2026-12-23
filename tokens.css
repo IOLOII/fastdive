@@ -17,7 +17,7 @@
   --color-paper: #f7f4ec; --color-paper-2: #ece5d7; --color-paper-3: #ddd5c5; --color-ink: #17130c; --color-ink-2: #3b342a; --color-muted: #5f574a; --color-rule: #ddd5c5;
   --color-night: #1a1712; --color-night-2: #2b271f; --color-night-ink: #f7f4ec; --color-night-muted: #bdb4a4;
   /* On the fields of coloured paper. field.js paints them; these are their plain colours. */
-  --field-calm: #1b4152; --field-thinking: #214b36; --field-slate: #292d52; --field-rust: #742716;
+  --field-calm: #1b4152; --field-thinking: #214b36; --field-slate: #292d52; --field-rust: #742716; --field-happy: #55203c;
   --color-field: #fbf8f1; --color-ink-on-field: #17130c; --color-field-muted: rgb(251 248 241 / 0.84); --color-field-rule: rgb(251 248 241 / 0.26); --color-field-wash: rgb(251 248 241 / 0.16); --color-field-wash-2: rgb(251 248 241 / 0.28); --color-field-deep: rgb(12 12 14 / 0.42);
   --color-mascot: #ef5a30; --color-line: #e06a3c; --color-voice: #1f5a70; --color-edge: #fffefa; --color-veil: rgb(23 19 12 / 0.5); --color-me: #1b4a5e;
   --color-accent: var(--color-ink); --color-accent-ink: var(--color-paper); --color-focus: var(--color-ink);
