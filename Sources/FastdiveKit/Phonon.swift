@@ -40,6 +40,8 @@ public final class Phonon {
 
     /// Loads the model from files on this Mac.
     static let load: @Sendable (URL) async throws -> Vocal = { folder in
+        // It would write down each sentence, and what Fastdive says belongs in no log.
+        AppLogger.minimumLevel = .warning
         let model = PocketTtsSmallManager(model: .phonon31m)
         try await model.load(from: folder)
         return model

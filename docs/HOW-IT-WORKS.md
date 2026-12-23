@@ -19,6 +19,7 @@ you speak ─► Voice ─► engine ─► Claude (one warm session, Sonnet 5.6
 Nothing waits for its turn.
 
 - Claude Code is already running when you speak.
+- The natural voice runs on the Neural Engine. In our tests, its first sound came 37 ms after the words (median), and 218 ms when it had to be loaded into memory first. It makes sound while Claude still writes.
 - The list and the picture of the screen go with your words, so Claude's first answer is a step and not a look around.
 - Each step runs as soon as it is complete, while Claude still writes the next one.
 - The screen is read while you fall silent, so it's ready when your words are.
