@@ -21,9 +21,12 @@ body.closePath()
 export const tip = [-.55, -.94]
 
 export class Arrow {
-  constructor(canvas, room = 1.2) {
+  /** A `deep` one is lit from above and casts a shadow, which needs more room around it. */
+  constructor(canvas, deep = false) {
     this.canvas = canvas
-    this.room = room
+    this.deep = deep
+    this.room = deep ? 1.75 : 1.2
+    this.casts = true
     this.now = moods.calm(0, 0)
     this.speed = this.now.map(() => 0)
     this.mood = 'calm'
@@ -37,6 +40,51 @@ export class Arrow {
     const size = this.canvas.clientWidth, dpr = Math.min(devicePixelRatio || 1, 2)
     this.canvas.width = this.canvas.height = Math.round(size * dpr)
     this.reach = this.canvas.width / 2 / this.room
+    if (this.deep) this.light()
+  }
+
+  /** Paints the light and the shadow once. They lie over and under the colour, which can change. */
+  light() {
+    const w = this.canvas.width, r = this.reach
+    const layer = paint => {
+      const canvas = document.createElement('canvas'), c = canvas.getContext('2d')
+      canvas.width = canvas.height = w
+      c.setTransform(r, 0, 0, r, w / 2, w / 2)
+      paint(c)
+      return canvas
+    }
+    const cast = (c, color, blur, x, y) => { c.shadowColor = color; c.shadowBlur = blur * r; c.shadowOffsetX = x * r; c.shadowOffsetY = y * r }
+    this.under = layer(c => {
+      // Only the shadow lands on the canvas. The body that casts it is far outside.
+      for (const [alpha, blur, y] of [[.17, .34, .17], [.14, .08, .04]]) {
+        cast(c, `rgb(40 16 12 / ${alpha})`, blur, 20, y)
+        c.save()
+        c.translate(-20, 0)
+        c.fill(body)
+        c.restore()
+      }
+    })
+    this.over = layer(c => {
+      const glow = (x, y, size, color, alpha) => {
+        const g = c.createRadialGradient(x, y, 0, x, y, size)
+        for (const [at, by] of [[0, 1], [.5, .42], [1, 0]]) g.addColorStop(at, `rgb(${color} / ${alpha * by})`)
+        c.fillStyle = g
+        c.fillRect(-2, -2, 4, 4)
+      }
+      c.clip(body)
+      glow(-.4, -.8, 1.15, '255 214 170', .42)
+      glow(-.4, 1.3, .95, '150 16 20', .26)
+      glow(1.15, .5, .7, '170 24 30', .2)
+      // Light along the upper edge and shade along the lower one: what lies around the body casts both.
+      const around = new Path2D()
+      around.rect(-4, -4, 8, 8)
+      around.addPath(body)
+      for (const edge of [['rgb(150 18 16 / .42)', .15, -.035, -.065], ['rgb(255 240 222 / .8)', .035, .009, .017]]) {
+        cast(c, ...edge)
+        c.fillStyle = '#000'
+        c.fill(around, 'evenodd')
+      }
+    })
   }
 
   step(dt, time) {
@@ -60,9 +108,17 @@ export class Arrow {
     c.rotate(tilt)
     c.scale(this.reach * size, this.reach * size)
     const g = c.createLinearGradient(.45, -.6, -.55, .95)
-    for (const [at, by] of [[0, .13], [.45, 0], [1, -.24]]) g.addColorStop(at, shade(by))
+    for (const [at, by] of this.deep ? [[0, .06], [.5, 0], [1, -.1]] : [[0, .13], [.45, 0], [1, -.24]]) g.addColorStop(at, shade(by))
+    const lay = layer => c.drawImage(layer, -this.room, -this.room, this.room * 2, this.room * 2)
+    if (this.deep && this.casts) lay(this.under)
     c.fillStyle = g
     c.fill(body)
+    if (this.deep) {
+      lay(this.over)
+      c.shadowColor = `rgb(${rgb.map(v => Math.round(Math.max(v, 0) * .45)).join(' ')} / .5)`
+      c.shadowBlur = .05 * this.reach
+      c.shadowOffsetY = .02 * this.reach
+    }
     // The face leans with the long side, and slides to where it looks.
     c.translate(.045 + .075 * x, -.17 + .07 * y)
     c.rotate(-.21)
@@ -84,5 +140,6 @@ export class Arrow {
     }
     c.translate(.02 * x, .325 + .02 * y)
     line(.052, t => [(.105 + .035 * j) * t, .06 * smile * (1 - t * t)])
+    c.shadowColor = 'transparent'
   }
 }

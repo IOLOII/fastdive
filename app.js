@@ -15,7 +15,7 @@ $('.switch').addEventListener('click', () => {
 
 // The big mascot watches the pointer, or the small one while that works
 
-const big = new Arrow($('.pointer'))
+const big = new Arrow($('.pointer'), true)
 const guide = $('.guide'), words = $('p', guide), ink = $('.ink path'), heard = $('.heard')
 guide.hidden = false
 const small = new Arrow($('canvas', guide))
@@ -37,6 +37,8 @@ function frame(now) {
     const to = working ? at : mouse, [x, y] = middle(big.canvas)
     // With nobody there, it looks around a little.
     big.look = to ? [(to[0] - x) / 620, (to[1] - y) / 480] : [-.35 + Math.sin(now / 1900) * .5, -.2 + Math.sin(now / 2700) * .35]
+    // On a dark page a shadow would only leave rings.
+    big.casts = !dark()
     big.step(dt, now)
     big.draw()
   }
@@ -246,7 +248,10 @@ async function tell(el, text) {
 
 const video = $('.run'), button = $('.replay')
 let held = still.matches
-const label = () => { button.textContent = video.paused ? 'Play' : 'Pause' }
+const label = () => {
+  button.classList.toggle('held', video.paused)
+  button.setAttribute('aria-label', video.paused ? 'Play the film' : 'Pause the film')
+}
 new IntersectionObserver(([e]) => { if (e.isIntersecting && !held) video.play().catch(() => {}); else video.pause() }, { threshold: .4 }).observe(video)
 button.addEventListener('click', () => { held = !video.paused; held ? video.pause() : video.play().catch(() => {}) })
 for (const event of ['play', 'pause']) video.addEventListener(event, label)

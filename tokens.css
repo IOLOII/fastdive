@@ -5,29 +5,30 @@
   color-scheme: light dark;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
   --text-sm: 0.9375rem; --text-md: 1.0625rem; --text-lead: clamp(1.1875rem, 0.6vw + 1rem, 1.5rem); --text-title: clamp(1.375rem, 0.8vw + 1rem, 1.75rem);
-  --text-section: clamp(2.125rem, 3.6vw + 0.75rem, 4rem); --text-display: clamp(2.75rem, 6.2vw + 0.5rem, 6.5rem);
+  --text-section: clamp(2rem, 2.8vw + 0.9rem, 3.5rem); --text-display: clamp(2.75rem, 5.6vw + 0.6rem, 6.25rem);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
-  --container: 1360px; --gutter: 56px; --gap-columns: 40px; --section-gap: 168px;
+  --container: 1320px; --gutter: 56px; --gap-columns: 48px; --section-gap: 152px;
   --z-raised: 10; --z-nav: 300; --z-guide: 700;
   --font-display: "Parkinsans", system-ui, sans-serif; --font-body: "Parkinsans", system-ui, sans-serif; --font-code: "Commit Mono", ui-monospace, monospace;
-  --radius-card: 28px; --radius-inner: 18px; --radius-pill: 999px; --rule-hair: 1px; --tracking-display: -0.035em;
+  --radius-card: 24px; --radius-inner: 18px; --radius-pill: 999px; --rule-hair: 1px; --tracking-display: -0.035em;
   --shadow-words: inset 0 0 0 1px oklch(100% 0 0 / 0.14), 0 6px 20px oklch(0% 0 0 / 0.22); --shadow-mascot: drop-shadow(0 3px 8px oklch(0% 0 0 / 0.35));
-  --color-night: oklch(20.8% 0.003 286); --color-night-2: oklch(26.5% 0.004 286); --color-night-ink: oklch(97% 0.002 286); --color-night-muted: oklch(76% 0.004 286);
-  --color-paper: oklch(90.5% 0.002 286); --color-paper-2: oklch(95.5% 0.001 286); --color-paper-3: oklch(86% 0.003 286);
-  --color-ink: oklch(20.8% 0.003 286); --color-ink-2: oklch(35% 0.004 286); --color-muted: oklch(43% 0.004 286);
-  --color-rule: oklch(76% 0.003 286); --color-mascot: oklch(67.6% 0.197 36);
+  --color-night: oklch(19% 0.004 286); --color-night-2: oklch(25% 0.005 286); --color-night-rule: oklch(34% 0.004 286); --color-night-ink: oklch(97% 0.002 286); --color-night-muted: oklch(76% 0.004 286);
+  /* paper-2 is the backdrop of the recordings, so they lie on it without an edge. */
+  --color-paper: oklch(98.8% 0.001 286); --color-paper-2: rgb(236 236 240); --color-paper-3: oklch(90% 0.004 286);
+  --color-ink: oklch(19% 0.004 286); --color-ink-2: oklch(35% 0.004 286); --color-muted: oklch(47% 0.006 286);
+  --color-rule: oklch(88% 0.004 286); --color-mascot: oklch(67.6% 0.197 36);
   --color-accent: var(--color-ink); --color-accent-ink: oklch(97% 0.002 286); --color-focus: var(--color-ink);
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --color-paper: var(--color-night); --color-paper-2: var(--color-night-2); --color-paper-3: oklch(31% 0.004 286);
   --color-ink: var(--color-night-ink); --color-ink-2: oklch(87% 0.003 286); --color-muted: var(--color-night-muted);
-  --color-rule: oklch(38% 0.004 286); --color-accent-ink: var(--color-night);
+  --color-rule: oklch(34% 0.004 286); --color-accent-ink: var(--color-night);
 } }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --color-paper: var(--color-night); --color-paper-2: var(--color-night-2); --color-paper-3: oklch(31% 0.004 286);
   --color-ink: var(--color-night-ink); --color-ink-2: oklch(87% 0.003 286); --color-muted: var(--color-night-muted);
-  --color-rule: oklch(38% 0.004 286); --color-accent-ink: var(--color-night);
+  --color-rule: oklch(34% 0.004 286); --color-accent-ink: var(--color-night);
 }
 :root[data-theme="light"] { color-scheme: light; }

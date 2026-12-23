@@ -34,17 +34,17 @@
 <div class="first">
   <canvas class="pointer" aria-hidden="true"></canvas>
   <header class="top wrap">
-    <a class="brand" href="./" aria-label="Fastdive, home"><svg width="34" height="34" aria-hidden="true" focusable="false"><use href="#face"/></svg>Fastdive</a>
+    <a class="brand" href="./" aria-label="Fastdive, home"><svg width="32" height="32" aria-hidden="true" focusable="false"><use href="#face"/></svg>Fastdive</a>
     <nav aria-label="Page"><a href="#rules">The rules</a><a href="#skydive">Beside Skydive</a><a href="https://github.com/velofy/fastdive">Source</a><button type="button" class="switch needs-js" aria-label="Switch the light"><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#light"/></svg></button></nav>
   </header>
   <main id="main" class="hero wrap">
     <h1>Talk to your Mac and <span>watch it&nbsp;work</span></h1>
     <p class="lead">It’s always listening, sees your screen, talks back and does the&nbsp;work.</p>
     <p class="actions"><a class="btn" href="https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg"><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#mac"/></svg>Download for Mac</a>
-      <button type="button" class="btn ghost needs-js" data-copy><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy the prompt</span></button></p>
+      <button type="button" class="btn quiet needs-js" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy the prompt</span></button></p>
     <p class="small">Free, for macOS 26 or later on Apple silicon. Paste the prompt into Claude Code, and it installs Fastdive for you.</p>
     <div class="asks needs-js" role="group" aria-label="Try it on this page">
-      <p class="small">Try it on this page:</p>
+      <p class="small">Try it on this page</p>
       <button type="button" data-ask="lights">“Turn off the lights”</button>
       <button type="button" data-ask="download">“Where do I get it?”</button>
       <button type="button" data-ask="underline">“Underline the best part”</button>
@@ -55,42 +55,47 @@
 
 <section class="take wrap" aria-labelledby="h-take">
   <h2 id="h-take">One sentence, and the form is filled&nbsp;in</h2>
-  <video class="run" width="1280" height="960" poster="assets/run.webp" muted loop playsinline preload="none" aria-label="Fastdive fills in a form: it types a name and a city, picks a plan, ticks a box and saves."><source src="assets/run.mp4" type="video/mp4"></video>
+  <figure>
+    <video class="run" width="1600" height="1200" poster="assets/run.webp" muted loop playsinline preload="none" aria-label="Fastdive fills in a form: it types a name and a city, picks a plan, ticks a box and saves."><source src="assets/run.mp4" type="video/mp4"></video>
+    <button type="button" class="replay needs-js" aria-label="Pause the film"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="pause" d="M8 5v14M16 5v14"/><path class="play" d="M8 5.5v13l10.500-6.500Z"/></svg></button>
+  </figure>
   <div class="said">
     <p class="quote">“Fastdive, set the name to Mila Joshi, the city to Pune, choose the large plan, tick the news box and save&nbsp;it.”</p>
-    <p>Five steps. The form was saved less than three seconds after the last word.</p>
-    <p>A plain “click Save” needs no model. The click comes in less than half a second.</p>
+    <dl>
+      <div><dt>Under 3 seconds</dt><dd>from the last word to the saved form, five steps later</dd></div>
+      <div><dt>Under half a second</dt><dd>for a plain “click Save”, which needs no model</dd></div>
+    </dl>
     <p class="small">One take at real speed, with a recorded voice and our own test form. The slowest of five takes needed five seconds.</p>
-    <button type="button" class="replay needs-js">Pause</button>
   </div>
+</section>
+
+<section class="show wrap" aria-labelledby="h-show">
+  <div>
+    <h2 id="h-show">It draws on your screen, by&nbsp;hand</h2>
+    <p class="lead">Ask how something works, and it circles, sketches and writes, right on top of your apps.</p>
+    <p>Say “show me how”, and it points at the next thing to press and leaves the pressing to you. Say “clear it”, and the ink is gone.</p>
+  </div>
+  <img src="assets/show.webp" width="1400" height="1050" loading="lazy" alt="A ring drawn by hand around a pop-up menu, and handwriting beside it: Click here to open the plans. The mascot points at the ring.">
 </section>
 
 <section class="rules" id="rules" aria-labelledby="h-rules"><div class="wrap">
   <h2 id="h-rules">It asks before anything you can’t take back</h2>
-  <img class="card" src="assets/question.webp" width="1120" height="840" loading="lazy" alt="Fastdive asks: Delete this, or lose the changes? Delete Customer. The buttons say Don’t, and Yes, go ahead.">
+  <img src="assets/question.webp" width="1520" height="1140" loading="lazy" alt="Fastdive asks: Delete this, or lose the changes? Delete Customer. The buttons say Don’t, and Yes, go ahead.">
   <div class="lists">
     <div><h3>It asks you first</h3><ul><li>To send, post or publish</li><li>To pay or order</li><li>To delete or discard</li><li>To press Return in a chat or a terminal</li></ul></div>
     <div><h3>It never does this</h3><ul><li>Type a password</li><li>Answer a macOS permission question</li><li>Look inside your password manager</li></ul></div>
     <p>Only a click says yes. A voice from a video can’t.</p>
   </div>
-</div></section>
-
-<section class="show wrap" aria-labelledby="h-show">
-  <div>
-    <h2 id="h-show">It draws on your screen, by&nbsp;hand</h2>
-    <p class="lead">Ask how something works, and it circles, sketches and writes it down, right on top of your apps.</p>
-    <p>Say “show me how”, and it points at the next thing to press and leaves the pressing to you. Say “clear it”, and the ink is gone.</p>
-  </div>
-  <img src="assets/show.webp" width="1040" height="780" loading="lazy" alt="A ring drawn by hand around a pop-up menu, and handwriting beside it: Click here to open the plans. The mascot points at the ring.">
-</section>
-
-<section class="stop" id="stop" aria-labelledby="h-stop"><div class="wrap">
-  <div class="key" aria-hidden="true"><kbd>esc</kbd></div>
-  <div class="proof">
-    <h2 id="h-stop">Stop means stop, and there’s a&nbsp;proof</h2>
-    <p class="lead">Press Escape, click, type, or grab the mouse while it moves. It lets go.</p>
-    <p>The part that decides is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, Anthropic’s language for provable programs. Its compiler proves this:</p>
-    <pre tabindex="0" aria-label="The code of the first promise"><code>/// Nothing runs after Stop.
+  <div class="stop" id="stop">
+    <kbd aria-hidden="true">esc</kbd>
+    <div>
+      <h3>Stop means stop</h3>
+      <p>Press Escape, click, type, or grab the mouse while it moves. It lets go.</p>
+    </div>
+    <details>
+      <summary>There’s a proof</summary>
+      <p>The part that decides is written in <a href="https://github.com/anthropics/rattle">Rattle</a>, Anthropic’s language for provable programs. Its compiler proves this:</p>
+      <pre tabindex="0" aria-label="The code of the first promise"><code>/// Nothing runs after Stop.
 #[total]
 pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
     ensures { (result ≡ true) →
@@ -98,21 +103,22 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
 {
     if stopped { false } else { asked == now }
 }</code></pre>
-    <p class="small">Rattle builds only for Linux so far, so the app compiles the same files with Rust. The proof doesn’t cover that build.</p>
+      <p class="small">Rattle builds only for Linux so far, so the app compiles the same files with Rust. The proof doesn’t cover that build.</p>
+    </details>
   </div>
 </div></section>
 
 <section class="where wrap" aria-labelledby="h-where">
   <h2 id="h-where">Your voice stays on your&nbsp;Mac</h2>
   <dl>
-    <div><dt>Your voice</dt><dd>It becomes text on your Mac, all day long. The sound goes nowhere, and words that aren’t for Fastdive are dropped. It can take a sentence for a request by mistake, so you can make it wait for its name.</dd></div>
+    <div><dt>Your voice</dt><dd>It becomes text on your Mac. The sound goes nowhere, and words that aren’t for Fastdive are dropped. It can mistake a sentence for a request, so you can make it wait for its name.</dd></div>
     <div><dt>Your screen</dt><dd>A picture and a list of its controls go to the model you chose, when you ask and after its steps.</dd></div>
     <div><dt>Your choice</dt><dd>It thinks with your own Claude Code. A Claude or Google key of yours works too, and stays in your Keychain.</dd></div>
     <div><dt>Afterwards</dt><dd>Fastdive saves no pictures and no history. Nothing goes to us.</dd></div>
   </dl>
 </section>
 
-<section class="beside" id="skydive" aria-labelledby="h-beside"><div class="wrap">
+<section class="beside wrap" id="skydive" aria-labelledby="h-beside">
   <h2 id="h-beside">Beside OpenAI’s&nbsp;Skydive</h2>
   <div class="table" tabindex="0" role="region" aria-labelledby="h-beside"><table>
     <thead><tr><td></td><th scope="col">Fastdive</th><th scope="col">Skydive</th></tr></thead>
@@ -129,7 +135,7 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
     </tbody>
   </table></div>
   <p class="small">Live video lets Skydive react to things that move. Fastdive looks before and after its steps. From <a href="https://openai.com/index/meet-skydive/">OpenAI’s announcement</a> and <a href="https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows">help page</a>, 23 December 2026.</p>
-</div></section>
+</section>
 
 <section class="get" id="download" aria-labelledby="h-get"><div class="wrap">
   <h2 id="h-get">Ready when you&nbsp;are</h2>
@@ -146,7 +152,7 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
     <div>
       <h3 id="h-prompt">Or let Claude Code do it</h3>
       <p>Paste this into Claude Code. It checks your Mac and the download, puts Fastdive in Applications and tells you what to allow.</p>
-      <button type="button" class="btn ghost needs-js" data-copy><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy the prompt</span></button>
+      <button type="button" class="btn quiet needs-js" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy the prompt</span></button>
     </div>
     <pre id="prompt" tabindex="0" aria-labelledby="h-prompt"><code>Install Fastdive on this Mac and get it running. It's a free, open source voice companion that works through my Claude Code: https://github.com/velofy/fastdive
 
@@ -159,6 +165,14 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
 7. When it runs, tell me to say: "Fastdive, what is this?"</code></pre>
   </div>
 </div></section>
+
+<section class="next wrap" aria-labelledby="h-next">
+  <h2 id="h-next">Next, you could call&nbsp;it</h2>
+  <div>
+    <p class="lead">Text or FaceTime your Mac from anywhere. It finds the file, sends it, and texts you what it did.</p>
+    <p>That’s an idea, and not in the app yet. <a href="https://velofy.co/journal/fastdive-on-facetime/">How it could work on a Chert line</a></p>
+  </div>
+</section>
 
 <footer class="foot"><div class="wrap">
   <a class="velofy" href="https://velofy.co/"><svg width="30" height="30" aria-hidden="true" focusable="false"><use href="#velofy"/></svg>Made by Velofy</a>

@@ -1,7 +1,7 @@
 import { Arrow } from './arrow.js'
 
 // The mascot looks around for the page.
-const lost = new Arrow(document.querySelector('.pointer')), still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const lost = new Arrow(document.querySelector('.pointer'), true), still = matchMedia('(prefers-reduced-motion: reduce)').matches
 let last = performance.now()
 addEventListener('resize', () => lost.fit())
 requestAnimationFrame(function frame(now) {
