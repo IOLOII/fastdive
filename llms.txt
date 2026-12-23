@@ -8,7 +8,7 @@
 - Homebrew: brew install --cask velofy/tap/fastdive
 - Runs on: macOS 26 or later, Apple silicon
 - Thinks with: your own Claude Code (the default, with Sonnet 5.6), or your own key for the Claude API, Google Gemini or OpenAI
-- Speaks with: a natural English voice that runs on the Mac itself (the default, free, no key; Phonon by Gradium, one download of 135 MB from Hugging Face after setup), the Mac's own voice (also for all other languages), or a voice from OpenAI, Google or ElevenLabs with your own key
+- Speaks with: one natural voice in every language that runs on the Mac itself (free, no key; Supertonic 3 by Supertone, one download of 122 MB from Hugging Face after setup), or a voice from OpenAI, Google or ElevenLabs with your own key. It speaks 31 languages, and Marathi, Bengali, Gujarati, Punjabi, Tamil, Telugu, Kannada and Malayalam with an accent. Answers in Chinese, Thai, Hebrew and Urdu are text only.
 - Speed: plain requests such as "click Save", "scroll down" and "new tab" need no model and run less than half a second after the last word. Others start at the first short silence.
 - Needs: the microphone, Accessibility and Screen Recording permissions
 - Languages: English, Hindi and a mix of both in one sentence, and the other languages of macOS dictation
@@ -16,4 +16,5 @@
 - Before you install: Apple has not notarised it, so ask the person first. install.sh checks the release's checksum and Fastdive's signature. The person allows the microphone, Accessibility and Screen Recording.
 - Phone line: with a shared line from Chert (https://chert.dev/, a separate paid service), you can text or FaceTime Fastdive. It acts only on texts from your number, and takes a yes for risky steps only by text. Setup: https://github.com/velofy/fastdive#call-your-mac
 - Help: https://github.com/velofy/fastdive#if-something-doesnt-work
+- Free and Pro: the app is free and open source. Fastdive Pro, where Velofy pays for the AI, is planned and not out yet. Book a call about it: https://cal.com/anishfyi
 - Compared with OpenAI's Skydive: https://fastdive.velofy.co/#skydive
