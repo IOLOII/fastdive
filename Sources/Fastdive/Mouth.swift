@@ -18,6 +18,7 @@ final class Mouth {
     @ObservationIgnored var onQuiet: (() -> Void)?
 
     @ObservationIgnored let throat: Throat
+    @ObservationIgnored private let echo: Echo
     @ObservationIgnored private let maker = AVSpeechSynthesizer()
     @ObservationIgnored private var voices: [AVSpeechSynthesisVoice] = []
     /// Sentences whose sound is still to be made, with their number in the throat. macOS loses
@@ -29,6 +30,7 @@ final class Mouth {
     @ObservationIgnored private var watching: Task<Void, Never>?
 
     init(_ echo: Echo) {
+        self.echo = echo
         throat = Throat(echo)
         NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.look() }
@@ -100,8 +102,11 @@ final class Mouth {
         (busy, level) = (false, 0)
     }
 
-    /// When its last sound left the speakers.
-    var quiet: Date { Date() + throat.end - CACurrentMediaTime() }
+    /// How many seconds of sound it still has to say, as far as it knows.
+    var left: Double { throat.left }
+
+    /// When its last sound reached the microphone.
+    var quiet: Date { Date() + throat.end + echo.late - CACurrentMediaTime() }
 
     /// The words that it said since then, in the letters that the recognizer uses.
     func said(since: Date) -> String {
@@ -223,6 +228,14 @@ final class Throat: @unchecked Sendable {
 
     /// Everything was said, and the last of it has left the speakers.
     var done: Bool { lock.withLock { place.sentence == sentences.count && last < CACurrentMediaTime() } }
+
+    /// The seconds of sound that are left to play.
+    var left: Double {
+        lock.withLock {
+            let rest = sentences.dropFirst(place.sentence)
+            return rest.allSatisfy(\.whole) ? Double(rest.reduce(0) { $0 + $1.sound.count } - place.sample) / Self.format.sampleRate : .infinity
+        }
+    }
 
     /// When its last sound leaves the speakers, by the Mac's clock.
     var end: Double { lock.withLock { last } }

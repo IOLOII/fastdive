@@ -79,6 +79,8 @@ final class Dive {
     @ObservationIgnored private var closing: (() -> Void)?
     /// The words that it could still say when the person cut in.
     @ObservationIgnored private var cut: String?
+    /// The person began to answer while it still asked.
+    @ObservationIgnored private var answered = false
     /// The person showed that they are done, so an open sentence is over too.
     @ObservationIgnored private var sure = false
     /// When it began to wait for words, and what it said while it waits.
@@ -100,7 +102,12 @@ final class Dive {
         }
         watch.onDid = { [unowned self] in engine.event("did") }
         // Somebody speaks, so it listens. A film does not stop it.
-        voice.onStart = { [unowned self] in if mouth.busy, !Room.isShared { mouth.held = true } }
+        voice.onStart = { [unowned self] in
+            guard mouth.busy, !Room.isShared else { return }
+            mouth.held = true
+            // It goes on only if they are really done.
+            voice.pause = 0.9
+        }
         mouth.onQuiet = { [unowned self] in finish() }
         voice.onWords = { [unowned self] in heard($0) }
         voice.onEnd = { [unowned self] in ended($0) }
@@ -255,6 +262,8 @@ final class Dive {
         fading?.cancel()
         dozing?.cancel()
         cut = mouth.busy ? mouth.said(since: mouth.quiet - 3) : nil
+        answered = asking
+        voice.pause = Voice.short
         quieten()
         drawn = false
         acting = false
@@ -299,19 +308,27 @@ final class Dive {
     /// The words of the person, without its own that the microphone caught just before them.
     private func theirs(_ text: String) -> String {
         let said = Talk.theirs(text, own: mouth.said(since: voice.began - 0.5))
+        // "The first one, or the second one?" gets its own words as the answer.
+        if said.isEmpty, asking || answered, voiced > 0.5 { return text }
         // While it speaks over a film, it cannot be sure of more than a call for quiet.
         return mouth.busy && !mouth.held && !Talk.isHush(said) ? "" : said
     }
 
+    /// How long the other voice went on after its own was silent.
+    private var voiced: Double { voice.sounded.timeIntervalSince(max(mouth.quiet, voice.began)) }
+
+    /// It is at the end of a question, so a "yes" is an answer already.
+    private var asking: Bool { closing != nil && words.hasSuffix("?") && mouth.left < 1.5 }
+
     private func heard(_ all: String) {
         let text = theirs(all)
         if text.isEmpty || (phase != .listening && Talk.nod(text) == .hum) { return }
-        // "Okay" means "go on" while it speaks.
-        if mouth.busy, Talk.nod(text) != .none { return }
         if busy, Name.objection(in: Name.request(in: text) ?? text) == .stop {
             voice.drop()
             return stop()
         }
+        // While it speaks, "okay" means "go on", and a single word may be the end of something else.
+        if mouth.busy, !asking, Name.request(in: text) == nil, Talk.nod(text) != .none || !text.contains(" ") { return }
         if phase != .listening {
             guard ready, meant(text) else { return }
             let before = busy && more && Name.request(in: text) == nil && Name.objection(in: text) == .none ? asked.text + " " : ""
@@ -324,6 +341,7 @@ final class Dive {
     }
 
     private func ended(_ all: String) {
+        voice.pause = Voice.short
         if mouth.busy, !interrupted(by: all) { return }
         let text = theirs(all)
         // The last words can come only now, when the recognizer is told to finish.
@@ -341,7 +359,7 @@ final class Dive {
             leave()
         } else if !text.isEmpty, !sure, Talk.isUnfinished(said) {
             // The person only takes a breath. Without more words, this will have to do.
-            prefix = said + " "
+            prefix = said.trimmingCharacters(in: .punctuationCharacters) + " "
             voice.begin(patience: 1.2)
         } else if !empty, !paused {
             send(said)
@@ -359,23 +377,29 @@ final class Dive {
     /// Else it goes on where it was.
     private func interrupted(by text: String) -> Bool {
         let said = theirs(text)
-        // How long the other voice went on after its own was silent.
-        let voiced = voice.sounded.timeIntervalSince(max(mouth.quiet, voice.began))
-        let hush = Talk.isHush(said) && (voiced > 0.05 || !mouth.held)
+        // "Stop" is often heard as "so" or "top", so one odd word in the middle of its own means it too.
+        let odd = mouth.held && !asking && !said.isEmpty && !said.contains(" ") && Talk.nod(said) == .none
+        let hush = (Talk.isHush(said) || odd) && (voiced > 0.05 || !mouth.held)
         if hush, busy {
             stop()
-        } else if hush || (mouth.held && said.isEmpty && voiced > 0.25) {
+        } else if hush || (mouth.held && said.isEmpty && voiced > 0.12 && !clicked) {
             // A short "stop" can get lost in its own voice, so a voice without words counts as one.
             let rest = closing
             quieten()
             rest?()
-        } else if mouth.held, voiced > 0.05, !said.isEmpty, Talk.nod(said) == .none {
+        } else if mouth.held, voiced > 0.05, !said.isEmpty, asking || Talk.nod(said) == .none {
             return true
         } else {
             if mouth.held, voiced <= 0.05 { voice.echo.mistaken() }
             mouth.held = false
         }
         return false
+    }
+
+    /// The keyboard or the mouse made a noise since somebody seemed to speak.
+    private var clicked: Bool {
+        let since = Date().timeIntervalSince(voice.began) + 0.3
+        return [CGEventType.keyDown, .leftMouseDown].contains { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) < since }
     }
 
     /// Tells new people how to call it, when they talk to it and forget the name.

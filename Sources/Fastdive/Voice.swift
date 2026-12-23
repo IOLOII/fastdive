@@ -24,6 +24,9 @@ final class Voice {
     @ObservationIgnored private(set) var sounded = Date()
     /// The shortcut is held down, so a pause is not the end.
     @ObservationIgnored var held = false
+    /// A silence of this many seconds is the end of an utterance.
+    @ObservationIgnored var pause = Voice.short
+    static let short = 0.45
     /// Somebody begins to speak.
     @ObservationIgnored var onStart: (() -> Void)?
     /// All words so far. The last ones can still change.
@@ -211,7 +214,7 @@ final class Voice {
         Task {
             while now === u {
                 try? await Task.sleep(for: .milliseconds(30))
-                if now === u, !held, u.over { finish() }
+                if now === u, !held, u.over(after: pause) { finish() }
             }
         }
     }
@@ -279,9 +282,9 @@ private final class Utterance {
 
     /// Whether the person is done. The recognizer writes its last words only when it is told
     /// that the sound has ended, so no words yet does not mean that nothing was said.
-    var over: Bool {
+    func over(after pause: Double) -> Bool {
         guard spoke else { return Date().timeIntervalSince(start) > patience ?? 0 }
-        if Date().timeIntervalSince(sounded) > 0.45 { return true }
+        if Date().timeIntervalSince(sounded) > pause { return true }
         // Only the room still makes a noise.
         return !text.isEmpty && Date().timeIntervalSince(changed) > 2.5
     }

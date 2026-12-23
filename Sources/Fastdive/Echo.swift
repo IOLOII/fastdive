@@ -17,11 +17,22 @@ final class Echo: @unchecked Sendable {
     private var echo = [Float](repeating: -100, count: Bands.count)
     private var noise = [Float](repeating: -75, count: Bands.count)
     private var margin: Float = 4
+    /// How late it arrives. A loudspeaker without a wire can take a quarter of a second.
+    private var delay: Double?
+    /// What the last look at the two sounds said about that. One look can be wrong.
+    private var guess: Double?
+    private var played = Trace(), heard = Trace()
+    private var next = 0.0
+
+    /// How long after a sound was played it can still arrive, in seconds.
+    var late: Double { lock.withLock { delay ?? 0.3 } }
 
     /// The mouth plays this sound, which leaves the speakers at `time`, in seconds of the Mac's clock.
     func plays(_ sound: UnsafePointer<Float>, _ count: Int, at time: Double) {
         lock.withLock {
-            own.append((time, mouth.levels(count) { sound[$0] }))
+            let levels = mouth.levels(count) { sound[$0] }
+            own.append((time, levels))
+            played.add(levels, at: time)
             while let first = own.first, first.time < time - 1 { own.removeFirst() }
         }
     }
@@ -31,18 +42,30 @@ final class Echo: @unchecked Sendable {
         lock.withLock {
             let here = ear.levels(count) { Float(sound[$0]) / 32768 }
             let seconds = Float(count) / 16000
-            // The microphone is a little late, and so is a loudspeaker without a wire.
-            let now = own.filter { $0.time > time - 0.15 && $0.time < time + 0.03 }
+            heard.add(here, at: time)
+            if time > next, let last = own.last, last.time > time - 3 {
+                next = time + 0.5
+                let new = heard.delay(after: played)
+                if let new, let guess, abs(new - guess) < 0.025 { delay = new }
+                guess = new
+            }
+            let from = time - (delay ?? 0.27) - 0.06, to = time - (delay ?? 0) + 0.05
+            let now = own.filter { $0.time > from && $0.time < to }
             var louder = 0
             for b in 0..<Bands.count {
                 let played = now.reduce(-100) { max($0, $1.levels[b]) }
-                echo[b] = max(played + gain[b], echo[b] - 180 * seconds)
+                let steady = now.count > 5 && now.allSatisfy { $0.levels[b] > -55 }
+                echo[b] = max(played + gain[b], echo[b] - 120 * seconds)
                 noise[b] = min(here[b], noise[b] + 3 * seconds)
                 if here[b] > max(echo[b] + margin, noise[b] + 10, -70) { louder += 1 }
-                // It learns the loud end of what arrives, so it soon rises and slowly falls.
-                if played > -55 {
-                    let error = here[b] - played - gain[b]
-                    gain[b] += (error > 0 ? 25 : error < -20 ? -60 : -6) * seconds
+                // It learns the loud end of what arrives, so it soon rises and slowly falls. It
+                // falls fast when nothing arrives at all, as with headphones. The end of a word
+                // looks the same for a moment, so that does not count.
+                let error = here[b] - played - gain[b]
+                if played > -55, error > 0 {
+                    gain[b] += 25 * seconds
+                } else if steady {
+                    gain[b] -= (error < -20 ? 60 : 6) * seconds
                 }
             }
             let audible = echo.contains { $0 > -75 }
@@ -58,7 +81,42 @@ final class Echo: @unchecked Sendable {
         lock.withLock {
             gain = gain.map { _ in 6 }
             margin = 4
+            (delay, guess) = (nil, nil)
         }
+    }
+}
+
+/// How loud it was in the last seconds, a hundred times a second.
+private struct Trace {
+    private static let count = 400
+    private var levels = [Float](repeating: -70, count: count)
+    private var last = 0
+
+    mutating func add(_ bands: [Float], at time: Double) {
+        let now = Int(time * 100), level = max(bands.reduce(0, +) / Float(bands.count), -70)
+        guard now > last else { return }
+        // Nothing comes while it is silent. A piece of sound is never longer than three slots.
+        for slot in max(last + 1, now - Self.count + 1)...now { levels[slot % Self.count] = slot > now - 4 ? level : -70 }
+        last = now
+    }
+
+    /// How many seconds this comes after `first`, if it is the same sound.
+    func delay(after first: Trace) -> Double? {
+        var best = (likeness: Float(0.85), slots: -1)
+        for shift in 0..<45 {
+            var (n, x, y, xx, yy, xy, loud) = (Float(0), Float(0), Float(0), Float(0), Float(0), Float(0), 0)
+            for slot in (last - 300)..<last where slot - shift <= first.last && slot - shift > first.last - Self.count {
+                let a = levels[slot % Self.count], b = first.levels[(slot - shift) % Self.count]
+                (n, x, y, xx, yy, xy) = (n + 1, x + a, y + b, xx + a * a, yy + b * b, xy + a * b)
+                if b > -60 { loud += 1 }
+            }
+            let (spreadX, spreadY) = (n * xx - x * x, n * yy - y * y)
+            // It takes more than a second of speech to tell. Silence is like everything.
+            guard loud > 120, min(spreadX, spreadY) > 36 * n * n else { continue }
+            let likeness = (n * xy - x * y) / (spreadX * spreadY).squareRoot()
+            if likeness > best.likeness { best = (likeness, shift) }
+        }
+        return best.slots < 0 ? nil : Double(best.slots) / 100
     }
 }
 
