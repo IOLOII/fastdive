@@ -1,81 +1,140 @@
-# Fastdive
+<p align="center">
+  <a href="https://fastdive.velofy.co/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img alt="Fastdive" src="docs/images/logo-light.svg" width="380">
+  </picture></a>
+</p>
 
-Talk to your Mac and watch it work. Fastdive is a small companion for macOS: a pointer with a face. It listens all the time, looks at your screen when you ask, does what you said, talks back and draws on the screen, with the [Claude Code](https://code.claude.com/docs) that you already have, or with your own key for the Claude API or Google Gemini.
+<p align="center"><strong>Talk to your Mac and watch it work.</strong></p>
 
-**[Download for Mac](https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg)** · [fastdive.velofy.co](https://fastdive.velofy.co)
+<p align="center">
+  <a href="https://github.com/velofy/fastdive/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/velofy/fastdive?color=F55C33&label=release"></a>
+  <img alt="Runs on macOS 26 or later" src="https://img.shields.io/badge/macOS-26_or_later-18181A?logo=apple&logoColor=white">
+  <img alt="Written in Swift" src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white">
+  <a href="docs/HOW-IT-WORKS.md#the-proof"><img alt="Engine proved with Rattle" src="https://img.shields.io/badge/engine-proved_with_Rattle-18181A"></a>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-18181A"></a>
+</p>
 
-It is an open source answer to OpenAI's Skydive, for people who use Claude.
+<p align="center">
+  <a href="https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg"><strong>Download for Mac</strong></a> ·
+  <a href="https://fastdive.velofy.co/">Website</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#if-something-doesnt-work">Help</a> ·
+  <a href="docs/HOW-IT-WORKS.md">How it works</a>
+</p>
 
-## Use it
+<p align="center">
+  <img alt="Fastdive fills in a form after one spoken sentence: it types a name and a city, picks a plan, ticks a box and saves" src="docs/images/run.webp" width="760">
+</p>
 
-1. Drag Fastdive to Applications and open it. Apple has not notarised it, so macOS blocks the first start: open System Settings, then Privacy & Security, and choose Open Anyway.
-2. Fastdive finds your Claude Code and connects. If you do not have it, the setup window helps you install it and sign in, or you choose **Claude API** or **Google Gemini** there and paste a key.
-3. Allow the microphone, Accessibility and Screen Recording.
-4. Talk. "Fastdive, what is this?" or just "Open my calendar". When you stop, it starts.
+Fastdive is a small companion for the Mac: a pointer with a face. It's always listening, looks at your screen when you ask, does what you said, talks back and draws on the screen. It thinks with the Claude Code you already have. It's an open source answer to OpenAI's Skydive, for people who use Claude.
 
-It answers aloud, and you can go on without its name: "And the second one?" Talk over it and it listens. Say "no, the small one" while it works and it changes course. English, Hindi and both in one sentence work, and so do the other languages of macOS dictation, one at a time.
+## Install
 
-Say "show me how to…" and it points at the next thing to press, and leaves the pressing to you. Say "stop", press Escape, click, type or grab the mouse, and it lets go.
+You need a Mac with Apple silicon and macOS 26 or later.
 
-It also draws. Say "circle what I still have to fill" or "sketch how this works", and it scribbles on the screen by hand. The drawing stays, and your clicks go through it. Say "clear it", press Escape, or use the X that comes up beside it.
+### Let Claude Code do it
+
+Paste this into [Claude Code](https://code.claude.com/docs):
+
+```text
+Install Fastdive on this Mac and get it running. It's a free, open source voice companion that works through my Claude Code: https://github.com/velofy/fastdive
+
+1. Check that this Mac has Apple silicon and macOS 26 or later. If not, stop and tell me.
+2. In a new temporary folder, download Fastdive-mac.dmg and SHA256SUMS from https://github.com/velofy/fastdive/releases/latest/download/ and run "shasum -a 256 -c SHA256SUMS". Stop if the check fails.
+3. If Fastdive is running, quit it. Open the disk image, copy Fastdive.app to /Applications and eject the image.
+4. Run "claude auth status". If I'm not signed in, ask me to run "claude auth login" myself.
+5. Tell me that Apple hasn't notarised Fastdive, and ask me before you open it.
+6. Open it. Its setup window asks for the microphone, Accessibility and Screen Recording. Ask me to allow all three myself, and to reopen Fastdive after Screen Recording. Don't change privacy settings for me.
+7. When it runs, tell me to say: "Fastdive, what is this?"
+```
+
+### Or do it by hand
+
+1. **[Download Fastdive](https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg)**, open the file and drag Fastdive to Applications.
+2. **Open it.** Apple hasn't notarised it, so macOS blocks the first start. Open System Settings, go to Privacy & Security, scroll down and choose **Open Anyway**.
+3. **Connect it.** Fastdive finds your Claude Code by itself. If it isn't there, the setup window has a button that installs it and one to sign in.
+4. **Allow three things** in the setup window. After Screen Recording, reopen Fastdive.
+
+| Permission | What for |
+| --- | --- |
+| Microphone | To hear you. The sound stays on your Mac. |
+| Accessibility | To read the controls, move the pointer and type. |
+| Screen Recording | To see what's on the screen when you ask. |
+
+Now say **"Fastdive, what is this?"**
+
+## Things to say
+
+| Say | And it |
+| --- | --- |
+| "Fastdive, open my calendar" | does it. You can leave the name out when it's clear that you ask for something. |
+| "And the second one?" | goes on with the conversation. |
+| "No, the small one" | changes course while it works. |
+| "Show me how to add a folder" | points at the next thing to press, and leaves the pressing to you. |
+| "Circle what I still have to fill" | draws on the screen by hand. "Clear it" wipes the ink. |
+| "Stop" | lets go. Escape, a click, a key or a grab of the mouse do the same. |
+
+You can talk over it, and it listens. English, Hindi and both in one sentence work, and so do the other languages of macOS dictation, one at a time.
 
 Its colour tells what it does: blue listens, violet thinks, orange works, amber asks you something, pink is done.
 
-In the menu:
+<p align="center">
+  <img alt="A ring drawn by hand around a pop-up menu, with handwriting beside it" src="docs/images/show.webp" width="430">
+  <img alt="Fastdive asks before it deletes a customer" src="docs/images/question.webp" width="430">
+</p>
 
-- **Always Listen** keeps the ear open. Off, it listens when you press **Control-Option-D** or choose Talk to Fastdive. You can also hold the keys while you talk.
-- **Only When I Say “Fastdive”** is for rooms with other people. Then all but "stop" needs its name, also the answer to its question. Without it, a sentence that sounds like a request is enough.
-- **Speak Its Answers** turns the voice off. It is silent by itself while you are in a call or the sound is muted. It takes the best voice on your Mac. macOS has much better ones to download, in System Settings under Accessibility.
-- **Thinks With** changes between Claude Code, the Claude API and Google Gemini.
+## Choose what it thinks with
 
-It needs macOS 26 or later on Apple silicon.
+<p>
+  <img alt="Claude Code, the default" src="https://img.shields.io/badge/Claude_Code-the_default-D97757?logo=claude&logoColor=white">
+  <img alt="Claude API, with your key" src="https://img.shields.io/badge/Claude_API-your_key-D97757?logo=claude&logoColor=white">
+  <img alt="Google Gemini, with your key" src="https://img.shields.io/badge/Google_Gemini-your_key-4285F4?logo=googlegemini&logoColor=white">
+</p>
 
-## What it will not do without you
+Change it in the menu, under **Thinks With**. Claude Code counts toward your Claude plan. For the other two, paste a key in the setup window. It's kept in your login keychain, goes only to its own provider, and **Remove Key** deletes it. You pay the provider for what you use.
+
+## The menu
+
+| Item | What it does |
+| --- | --- |
+| Always Listen | Keeps the ear open. When it's off, press or hold **Control-Option-D** and talk. |
+| Only When I Say "Fastdive" | For rooms with other people. Then everything but "stop" needs its name. |
+| Speak Its Answers | Turns the voice off or on. It's silent by itself during calls and while the sound is muted. |
+| Microphone | Picks one. **Automatic** prefers the one in your Mac. |
+| Only Show Me How | It points, and you press. |
+| Ask Before Every Action | It asks before each step, not only the risky ones. |
+
+## If something doesn't work
+
+The first line of the menu says what state Fastdive is in.
+
+| What you see | What to do |
+| --- | --- |
+| It doesn't hear you | Look for the orange dot in the menu bar. If it's missing, turn on **Always Listen**. If it's there, choose another **Microphone** in the menu. Some headsets send no sound. |
+| It hears you but doesn't answer | Say "Fastdive" first. It ignores what doesn't sound like a request, and wants its name while a film or a call is on. |
+| "Needs your permission" | Open **Setup** and allow what's missing. After Screen Recording, reopen Fastdive. |
+| A permission is on, but it still asks | Remove Fastdive from that list in System Settings with the minus button, then allow it again. |
+| "Claude Code is signed out" | Run `claude auth login` in Terminal. |
+| It answers, but you hear nothing | Turn up the sound, and check **Speak Its Answers**. |
+| Its voice sounds flat | Download a better one in System Settings, under Accessibility. Fastdive takes the best one it finds. |
+
+Still stuck? [Open an issue](https://github.com/velofy/fastdive/issues) and say what the first line of the menu shows.
+
+## What it won't do without you
 
 - It asks before it sends, posts, pays, orders, deletes or discards, and before Return in a chat or a terminal. Only a click says yes.
 - It never types into a password field and never answers a permission question of macOS.
 - It leaves password managers out of the picture and out of the list.
-- **Ask Before Every Action**, in the menu, makes it ask before everything.
 
 No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 ## Where things go
 
-- Your voice becomes text on the Mac itself, with Apple's speech model. The sound goes nowhere and is not kept. Siri and Dictation can stay off.
-- Words that are not meant for Fastdive are forgotten on the spot. It goes by its name, by whether a sentence sounds like a request, and by whether you two are talking already. It can be wrong about that. **Only When I Say “Fastdive”** makes it strict. While another app uses the microphone or plays sound on the speakers, it wants the name, or a request right after you two talked.
-- The ear closes while the screen is locked or asleep. macOS shows its orange dot for as long as it is open.
-- A picture of the screen, the names of the controls in the front window and your words go to what you chose to think with: when you ask, and after its steps. That can begin in the short silence before Fastdive is sure that you are done. With Claude Code they go to Anthropic through your own account and count toward your plan. With a key they go straight to Anthropic or to Google, and you pay there for what you use. With a free key, Google may use them to improve its products, and people there may read them.
-- A key is kept in your login keychain. It goes to its own provider and nowhere else. **Remove Key** in the setup window deletes it.
-- Velofy gets nothing. Fastdive writes no pictures, words or history to disk, and Claude Code runs with its session files off. After ten quiet minutes the session ends.
-
-## How it works
-
-```
-you speak ─► Voice ─► engine ─► claude (one warm session, Sonnet 5.6)
-                        ▲  │            │
-             Eyes ──────┘  └─► Hands ◄──┘ steps, while they are still being written
-```
-
-| Part | Where | What it does |
-| --- | --- | --- |
-| Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to Claude Code, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
-| Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
-| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), and the session: Claude Code, the Claude API or Gemini. |
-| App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup. |
-| Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
-
-It is fast because nothing waits for its turn. Claude Code is already running when you speak. The list and the picture of the screen go with your words, so Claude's first answer is a step and not a look around. Each step runs as soon as it is complete, while Claude still writes the next one. And Claude starts at your first short silence: if you go on talking, what it had is thrown away unseen.
-
-### The proof
-
-Rattle's compiler proves that the engine is memory safe, and that these always hold:
-
-- nothing runs after Stop, and nothing left over from an earlier request runs
-- a step above the allowed risk runs only after a yes
-- the pointer never leaves the screen
-- a glide of the pointer never takes longer than 180 ms
-
-Rattle is a research preview and builds only for x86-64 Linux. The Mac app compiles the same files with Rust, and `core/portable/build.rs` takes the contracts out for it. The proof does not cover that build, the C interface, the Swift parts, or whether the risk rules in `core/src/guard.rt` name every risky button.
+- **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. It can be wrong about which those are, and **Only When I Say "Fastdive"** makes it strict.
+- **Your screen** goes to what you chose to think with, when you ask and after each step: a picture, and the names of the controls in the front window. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
+- **The ear closes** while the screen is locked or asleep. macOS shows its orange dot for as long as it's open.
+- **Velofy gets nothing.** Fastdive writes no pictures, words or history to disk, and Claude Code runs with its session files off.
 
 ## Build it
 
@@ -85,12 +144,20 @@ You need macOS 26, the Command Line Tools and Rust.
 scripts/build-app.sh          # dist/Fastdive.app and dist/Fastdive-mac.dmg
 cd core && cargo test         # the engine's checks: whole requests, played from both sides
 swift test                    # the sessions with a key, against a provider that is only played
-tools/rattle.sh check         # the same engine, compiled by Rattle in a container
-tools/rattle.sh prove         # with the proofs
+tools/rattle.sh prove         # the engine, compiled and proved by Rattle in a container
 ```
+
+[How it works](docs/HOW-IT-WORKS.md) explains the parts, the speed and what the proof covers.
 
 ## Thanks
 
-Fastdive began as a rewrite of [Dive Makeup](https://github.com/web-casa/divemakeup) by web-casa, a cross-platform companion in Go. The code here is new, and it keeps lessons from there: the risky words in eight languages, the care around password fields, and how to type and click on a Mac without surprises. See [NOTICE](NOTICE).
+Fastdive began as a rewrite of [Dive Makeup](https://github.com/web-casa/divemakeup) by web-casa, a cross-platform companion in Go. The code is new, and it keeps lessons from there: the risky words in eight languages, the care around password fields, and how to type and click on a Mac without surprises. See [NOTICE](NOTICE).
 
-Apache License 2.0. Not affiliated with Anthropic, Google, OpenAI or Apple.
+<p align="center">
+  <a href="https://velofy.co/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/velofy-dark.svg">
+    <img alt="Velofy" src="docs/images/velofy-light.svg" width="44">
+  </picture></a>
+</p>
+
+<p align="center">Made by <a href="https://velofy.co/">Velofy</a>. Apache License 2.0.<br>Not affiliated with Anthropic, Google, OpenAI or Apple. Their names and logos belong to them.</p>

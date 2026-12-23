@@ -1,0 +1,38 @@
+# How Fastdive works
+
+```
+you speak ─► Voice ─► engine ─► Claude (one warm session, Sonnet 5.6)
+                        ▲  │            │
+             Eyes ──────┘  └─► Hands ◄──┘ steps, while they are still being written
+```
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to Claude Code, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
+| Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
+| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), and the session: Claude Code, the Claude API or Gemini. |
+| App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup. |
+| Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
+
+## Why it's fast
+
+Nothing waits for its turn.
+
+- Claude Code is already running when you speak.
+- The list and the picture of the screen go with your words, so Claude's first answer is a step and not a look around.
+- Each step runs as soon as it is complete, while Claude still writes the next one.
+- Claude starts at your first short silence. If you go on talking, what it had is thrown away unseen.
+- The plainest requests need no model at all, such as "open Safari" and "scroll down".
+
+After ten quiet minutes the session ends, and the next request starts a new one.
+
+## The proof
+
+Rattle's compiler proves that the engine is memory safe, and that these always hold:
+
+- nothing runs after Stop, and nothing left over from an earlier request runs
+- a step above the allowed risk runs only after a yes
+- the pointer never leaves the screen
+- a glide of the pointer never takes longer than 180 ms
+
+Rattle is a research preview and builds only for x86-64 Linux. The Mac app compiles the same files with Rust, and `core/portable/build.rs` takes the contracts out for it. The proof does not cover that build, the C interface, the Swift parts, or whether the risk rules in `core/src/guard.rt` name every risky button.
