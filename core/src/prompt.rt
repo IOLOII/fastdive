@@ -47,7 +47,7 @@ const TOOLS: &str = r#"[
 "to_id":{"type":"integer","description":"where a drag ends"},
 "to_x":{"type":"number"},
 "to_y":{"type":"number"},
-"text":{"type":"string","description":"type: the text. key: like cmd+shift+s or return. choose: the choice's name. menu: like File > Save As. open_app: the app's name. open_url: the address"},
+"text":{"type":"string","description":"type: the text. key: like cmd+shift+s or return, or volume_up, volume_down, mute, unmute, play, pause, next_track, previous_track. choose: the choice's name. menu: like File > Save As. open_app: the app's name. open_url: the address"},
 "replace":{"type":"boolean","description":"type: clear the field first"},
 "amount":{"type":"number","description":"scroll: lines, down is positive. wait: seconds, 5 at most"},
 "risky":{"type":"boolean","description":"true if this very step sends, posts, pays, deletes or cannot be taken back"}}}},

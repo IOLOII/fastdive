@@ -89,8 +89,8 @@ public final class ClaudeSession: Session {
         p.currentDirectoryURL = FileManager.default.temporaryDirectory
         (p.standardInput, p.standardOutput, p.standardError) = (stdin, stdout, stderr)
 
-        let complaint = Complaint()
-        stderr.fileHandleForReading.readabilityHandler = { complaint.add($0.availableData) }
+        let complaint = Complaint(stderr.fileHandleForReading)
+        stderr.fileHandleForReading.readabilityHandler = { if !complaint.read() { $0.readabilityHandler = nil } }
         let lines = Lines { [weak self] batch in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -105,6 +105,8 @@ public final class ClaudeSession: Session {
         }
         p.terminationHandler = { [weak self] _ in
             stderr.fileHandleForReading.readabilityHandler = nil
+            // Its last words can still be in the pipe.
+            _ = complaint.read()
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, self.run == run else { return }
@@ -140,8 +142,26 @@ public final class ClaudeSession: Session {
 /// The last words that a process wrote to its error output.
 private final class Complaint: @unchecked Sendable {
     private let lock = NSLock()
+    private let pipe: FileHandle
     private var data = Data()
 
-    func add(_ more: Data) { lock.withLock { data = (data + more).suffix(2000) } }
+    init(_ pipe: FileHandle) {
+        self.pipe = pipe
+        // Another process can keep the pipe open for longer, and nobody waits for that one.
+        _ = fcntl(pipe.fileDescriptor, F_SETFL, O_NONBLOCK)
+    }
+
+    /// Takes all that is there by now. The answer is whether more can come.
+    func read() -> Bool {
+        lock.withLock {
+            var part = [UInt8](repeating: 0, count: 4096)
+            while true {
+                let count = Darwin.read(pipe.fileDescriptor, &part, part.count)
+                guard count > 0 else { return count < 0 && [EAGAIN, EINTR].contains(errno) }
+                data = (data + part.prefix(count)).suffix(2000)
+            }
+        }
+    }
+
     var text: String { lock.withLock { String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) } }
 }

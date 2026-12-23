@@ -37,7 +37,7 @@ struct Google: Provider {
             "stream": true,
             "system_instruction": .text("\(system)\n\n\(Self.places)"),
             "tools": .list(tools.map {
-                ["type": "function", "name": .text($0.name), "description": .text($0.description), "parameters": Self.typed($0.schema)]
+                ["type": "function", "name": .text($0.name), "description": .text($0.description), "parameters": $0.schema.typed]
             }),
             // This model always thinks. This is the least.
             "generation_config": [
@@ -45,17 +45,6 @@ struct Google: Provider {
             ],
             "input": .list(steps),
         ]
-    }
-
-    /// Google wants a type wherever there is a list of choices.
-    private static func typed(_ schema: JSON) -> JSON {
-        switch schema {
-        case .atom: return schema
-        case .list(let all): return .list(all.map(typed))
-        case .object(let all):
-            let inner = JSON.object(all.map { ($0.key, typed($0.value)) })
-            return schema["enum"].items.isEmpty || !schema["type"].string.isEmpty ? inner : inner.with("type", "string")
-        }
     }
 
     private func content(_ part: Part) -> JSON {

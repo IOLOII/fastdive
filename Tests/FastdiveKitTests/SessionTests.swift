@@ -28,6 +28,12 @@ struct SessionTests {
             #expect(request.line == "POST /v1beta/interactions HTTP/1.1" && request.headers["x-goog-api-key"] == secret)
             #expect(request.body["system_instruction"].string.hasPrefix(prompt) && request.body["store"].bool == false)
             #expect(request.body["generation_config"]["thinking_level"].string == "minimal")
+        case .openai:
+            #expect(request.line == "POST /v1/responses HTTP/1.1" && request.headers["authorization"] == "Bearer \(secret)")
+            #expect(request.body["input"].items[0]["role"].string == "developer" && request.body["input"].items[0]["content"].items[0]["text"].string == prompt)
+            #expect(request.body["model"].string == "gpt-6.1-terra" && request.body["store"].bool == false && request.body["reasoning"]["effort"].string == "low")
+            // Without this word OpenAI makes every field of a tool a must.
+            #expect(request.body["tools"].items.allSatisfy { $0["strict"].bool == false && $0["parameters"]["type"].string == "object" })
         }
         // The tools are the engine's own, with their keys in its order.
         let listed = play.down.compactMap { line in line["response"]["response"]["mcp_response"]["result"]["tools"].items }.first { !$0.isEmpty }!
@@ -43,7 +49,7 @@ struct SessionTests {
     @Test(arguments: Side.allCases)
     func theFirstStepRunsWhileTheRestIsWritten(_ side: Side) async throws {
         let mock = try await Mock([.head(200)] + side.begins + side.opens("act", at: 2) + side.grows(String(click.input.prefix(50)), at: 2)
-            + [.wait(0.4)] + side.grows(String(click.input.dropFirst(50)), at: 2) + side.closes(at: 2) + [side.ends], side.says("ok"))
+            + [.wait(0.4)] + side.grows(String(click.input.dropFirst(50)), at: 2) + side.closes("act", click.input, at: 2) + [side.ends], side.says("ok"))
         let play = Play(side, mock)
         play.ask("say hello")
         #expect(await play.until { play.times("step") == 1 })
@@ -54,8 +60,8 @@ struct SessionTests {
         // The second request is the first, with the answer as it came and the new screen behind it.
         let (first, second) = (side.said(mock.requests[0]), side.said(mock.requests[1]))
         #expect(Array(second.prefix(first.count)) == first && second.count == first.count + 3)
-        #expect(second[first.count].contains(#""signature":"EqQB+/==""#))
-        #expect(second[first.count + 1].contains(#"{"do":"type","text":"नमस्ते \"you\""}],"say""#))
+        #expect(second[first.count].contains(#""EqQB+/==""#))
+        #expect(second[first.count + 1].contains(side.written(#"{"do":"type","text":"नमस्ते \"you\""}],"say""#)))
         #expect(second.last!.contains(Data("picture 2".utf8).base64EncodedString()) && second.last!.contains("Done."))
     }
 
@@ -84,11 +90,20 @@ struct SessionTests {
         let last = sent[5].joined()
         #expect(["Request: say hello", "Request: what now", "Request: again", "Nothing.", "New Note", "नमस्ते"].allSatisfy(last.contains))
         #expect(last.components(separatedBy: "Mode: do.").count == 2 && last.contains("Done."))
-        // Thinking goes for Claude and stays for Google, as each of them wants it.
-        #expect(last.contains("EqQB") == (side == .gemini))
+        // Thinking goes for Claude and stays for the others, as each of them wants it.
+        #expect(last.contains("EqQB") == (side != .claude))
         // What was over once is never written differently again, or no cache would find it.
-        func old(_ said: [String]) -> [String] { Array(said[..<said.lastIndex { $0.contains(#""type":"image""#) && !$0.contains("tool_result") && !$0.contains("function_result") }!]) }
+        func old(_ said: [String]) -> [String] { 
+            let results = ["tool_result", "function_result", "function_call_output"]
+            return Array(said[..<said.lastIndex { one in one.contains(side == .openai ? #""type":"input_image""# : #""type":"image""#) && !results.contains(where: one.contains) }!])
+        }
         #expect(Array(old(sent[3]).prefix(old(sent[2]).count)) == old(sent[2]) && Array(old(sent[5]).prefix(old(sent[3]).count)) == old(sent[3]))
+        if side == .openai {
+            // The instructions, and the end of what is over.
+            let input = mock.requests[5].body["input"].items
+            let marked = input.indices.filter { String(decoding: input[$0].data, as: UTF8.self).contains(Side.mark) }
+            #expect(marked == [0, input.lastIndex { $0["type"].string == "function_call_output" }!])
+        }
         if side == .claude {
             let marks = mock.requests[5].body["messages"].items.flatMap { $0["content"].items }.filter { !$0["cache_control"]["type"].string.isEmpty }
             #expect(marks.count == 2 && mock.requests[5].body["system"].items[0]["cache_control"]["type"].string == "ephemeral")
@@ -161,7 +176,7 @@ struct SessionTests {
         play.why = "it went away"
         #expect(await play.finish("say hello")?.text == "The button is gone.")
         let result = side.said(mock.requests[1]).last!
-        #expect(result.contains("Step 1 did not work: it went away") && result.contains("cGlj") && result.contains(#""is_error":false"#))
+        #expect(result.contains("Step 1 did not work: it went away") && result.contains("cGlj") && result.contains(#""is_error":false"#) == (side != .openai))
     }
 
     @Test(arguments: Side.allCases)
@@ -220,6 +235,38 @@ struct SessionTests {
                 Case(name: "drop at once", steps: [.drop], words: Trouble.broken.words("Google"), tries: 3),
                 Case(name: "redirect", steps: [.head(307, ["Location": "http://127.0.0.1:9/elsewhere"])], words: "Google had a problem (307). Please ask again."),
             ]
+        case .openai:
+            func error(_ status: Int, _ code: String, _ type: String = "invalid_request_error", _ message: String = "") -> [Mock.Step] {
+                answer(status, #"{"error":{"message":"\#(message) \#(secret)","type":"\#(type)","param":null,"code":\#(code.isEmpty ? "null" : "\"\(code)\"")}}"#)
+            }
+            func ends(_ event: String) -> [Mock.Step] { partly + [.send(side.sse(event))] }
+            return [
+                Case(name: "401", steps: error(401, "invalid_api_key", "invalid_request_error", "Incorrect API key provided:"), words: "OpenAI does not accept this key."),
+                Case(name: "a key without the right", steps: error(401, "missing_scope", "invalid_request_error", "You have insufficient permissions."), words: Trouble.shut.words("OpenAI")),
+                Case(name: "the same without a code", steps: error(403, "", "invalid_request_error", "Missing scopes: api.model.read."), words: Trouble.shut.words("OpenAI")),
+                Case(name: "credit", steps: error(429, "credit_balance_exhausted", "insufficient_quota"), words: Trouble.money.words("OpenAI")),
+                Case(name: "quota", steps: error(429, "insufficient_quota", "insufficient_quota"), words: Trouble.money.words("OpenAI")),
+                Case(name: "own limit", steps: error(429, "project_spend_limit_exceeded"), words: Trouble.money.words("OpenAI")),
+                Case(name: "403", steps: error(403, "unsupported_country_region_territory"), words: Trouble.shut.words("OpenAI")),
+                Case(name: "404", steps: error(404, "model_not_found"), words: Trouble.model.words("OpenAI")),
+                Case(name: "model for others", steps: error(403, "model_not_found"), words: Trouble.model.words("OpenAI")),
+                Case(name: "400", steps: error(400, "unsupported_parameter"), words: "OpenAI had a problem (400). Please ask again."),
+                Case(name: "429", steps: error(429, "rate_limit_exceeded", "tokens", "Rate limit reached on tokens per min (TPM)."), words: Trouble.limit.words("OpenAI")),
+                Case(name: "slow down", steps: error(429, "slow_down", "rate_limit_error"), words: Trouble.limit.words("OpenAI")),
+                Case(name: "day", steps: error(429, "rate_limit_exceeded", "requests", "Rate limit reached on requests per day (RPD)."), words: Trouble.day.words("OpenAI")),
+                Case(name: "503", steps: error(503, "server_is_overloaded", "service_unavailable_error"), words: Trouble.busy.words("OpenAI"), tries: 3),
+                Case(name: "policy", steps: error(400, "invalid_prompt"), words: Trouble.blocked.words("OpenAI")),
+                Case(name: "error in the stream", steps: partly + [side.breaks("server_error")], words: Trouble.busy.words("OpenAI")),
+                Case(name: "error inside an error", steps: ends(#"{"type":"error","error":{"type":"tokens","code":"rate_limit_exceeded","message":"secret detail"}}"#), words: Trouble.limit.words("OpenAI")),
+                Case(name: "failed", steps: ends(#"{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"secret detail"}}}"#), words: Trouble.busy.words("OpenAI")),
+                Case(name: "failed in a new way", steps: ends(#"{"type":"response.failed","response":{"status":"failed","error":{"code":"new_code","message":"secret detail"}}}"#), words: "OpenAI had a problem (new_code). Please ask again."),
+                Case(name: "refusal", steps: ends(#"{"type":"response.refusal.delta","item_id":"msg_1","output_index":1,"content_index":0,"delta":"I can’t"}"#) + [side.ends], words: Trouble.blocked.words("OpenAI")),
+                Case(name: "filter", steps: ends(#"{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}"#), words: Trouble.blocked.words("OpenAI")),
+                Case(name: "drop", steps: partly + [.drop], words: Trouble.broken.words("OpenAI")),
+                Case(name: "short", steps: partly, words: Trouble.broken.words("OpenAI")),
+                Case(name: "drop at once", steps: [.drop], words: Trouble.broken.words("OpenAI"), tries: 3),
+                Case(name: "redirect", steps: [.head(307, ["Location": "http://127.0.0.1:9/elsewhere"])], words: "OpenAI had a problem (307). Please ask again."),
+            ]
         }
     }
 
@@ -270,12 +317,34 @@ struct SessionTests {
         #expect(counts.max()! <= 31 && counts.last! < 31)
     }
 
-    @Test func oneConnectionStaysOpen() async throws {
-        let mock = try await Mock(Side.claude.says("Hi."))
-        let play = Play(.claude, mock)
+    @Test(arguments: Side.allCases)
+    func oneConnectionStaysOpen(_ side: Side) async throws {
+        let mock = try await Mock(side.says("Hi."), side.says("Bye."))
+        let play = Play(side, mock)
         #expect(await play.finish("hi")?.text == "Hi.")
         play.session.wake()
-        #expect(mock.all.map(\.asks) == [false, true])
+        #expect(await play.finish("bye")?.text == "Bye.")
+        #expect(mock.all.map(\.asks) == [false, true, true])
+        // The last one came over a connection that was already there.
+        #expect(mock.all.dropLast().contains { $0.connection == mock.all.last!.connection })
+    }
+
+    @Test(arguments: Side.allCases, [1, 2, 3])
+    func aStreamMayBreakAnywhere(_ side: Side, _ size: Int) async throws {
+        let small = side.says("मैं लिख रहा हूँ.", calls: [click]).map { step in if case .send(let text, _) = step { Mock.Step.send(text, by: size) } else { step } }
+        let mock = try await Mock(small, side.says("ok"))
+        let play = Play(side, mock)
+        #expect(await play.finish("say hello")?.text == "The note says hello." && play.times("step") == 2)
+        #expect(play.commands.contains { $0.do == "speak" && $0.text == "मैं लिख रहा हूँ." })
+        #expect(side.said(mock.requests[1]).joined().contains(side.written(#""text":"नमस्ते \"you\"""#)))
+    }
+
+    @Test(arguments: Side.allCases)
+    func theFreeQuestionShowsABadKey(_ side: Side) async throws {
+        let mock = try await Mock()
+        mock.page(side.provider(mock.url).about, side == .gemini ? #"{"error":{"code":"authentication"}}"# : #"{"error":{"type":"authentication_error","code":"invalid_api_key"}}"#, status: 401)
+        let play = Play(side, mock)
+        #expect(await play.until { play.refused == 1 } && mock.requests.isEmpty)
     }
 
     /// Claude Code itself is played by a small script here.
@@ -317,6 +386,51 @@ struct SessionTests {
     @Test func aKeyWithOddLettersIsNotSent() async {
         #expect(await Brain.claude.test("a key") == "Claude does not accept this key.")
         #expect(await Brain.gemini.test("") == "Google does not accept this key.")
+        #expect(await Brain.openai.test("sk-proj-é") == "OpenAI does not accept this key.")
+    }
+
+    @Test func aKeyTellsWhoseItIs() {
+        let all: [(String, Brain?)] = [
+            ("sk-ant-api03-abc", .claude), ("sk-ant-admin01-abc", .claude),
+            ("AIzaSyAbc", .gemini), ("AQ.Ab8abc", .gemini),
+            ("sk-proj-abc", .openai), ("sk-svcacct-abc", .openai), ("sk-admin-abc", .openai), ("sk-abc" + "T3Blbk" + "FJabc", .openai),
+            // Others begin like this too, or it is no key at all.
+            ("sk-abc", nil), ("sk-or-v1-abc", nil), ("gsk_abc", nil), ("sk", nil), ("aizaabc", nil), ("", nil),
+        ]
+        for (key, brain) in all { #expect(Brain.whose(key) == brain, "\(key)") }
+    }
+
+    /// What only OpenAI does.
+    @Test func openAIGetsPicturesAndMixedCalls() async throws {
+        let side = Side.openai
+        let look = (name: "look", input: "{}")
+        // Two calls at once, with their pieces mixed.
+        let halves = (side.grows(String(click.input.prefix(49)), at: 1), side.grows(String(click.input.dropFirst(49)), at: 1))
+        let mixed = side.opens("act", at: 1) + halves.0 + side.opens("look", at: 2) + halves.1 + side.grows(look.input, at: 2)
+            + side.closes("look", look.input, at: 2) + side.closes("act", click.input, at: 1)
+        let mock = try await Mock([.head(200)] + side.begins + mixed + [side.ends], side.says("Both are done."))
+        let play = Play(side, mock)
+        #expect(await play.finish("write and look")?.text == "Both are done." && play.times("step") == 2)
+        let sent = mock.requests[1].body["input"].items
+        #expect(sent.map { $0["type"].string } == ["", "", "reasoning", "function_call", "function_call", "function_call_output", "function_call_output"])
+        #expect(sent.suffix(2).map { $0["call_id"].string } == ["toolu_2", "toolu_1"])
+        // A tool answers with words and a picture.
+        let parts = sent.last!["output"].items
+        #expect(parts.map { $0["type"].string } == ["input_text", "input_image"] && parts[0]["text"].string.hasPrefix("Done."))
+        #expect(parts[1]["image_url"].string.hasPrefix("data:image/jpeg;base64,cGlj"))
+        #expect(Data(base64Encoded: String(parts[1]["image_url"].string.dropFirst(23))).map { String(decoding: $0, as: UTF8.self).hasPrefix("picture") } == true)
+    }
+
+    /// Without pieces, the end of a call has all of it. What is not whole does not go back.
+    @Test func openAIReadsACallFromItsEnd() async throws {
+        let side = Side.openai
+        let broken = #"{"steps":[{"do":"click","id":1},{"do":"ty"#
+        let mock = try await Mock([.head(200)] + side.begins + side.opens("act", at: 1) + side.closes("act", click.input, at: 1) + [side.ends], side.says("ok"),
+                                  side.says(calls: [("act", broken)]), side.says("Clicked."))
+        let play = Play(side, mock)
+        #expect(await play.finish("say hello")?.text == "The note says hello." && play.times("step") == 2)
+        #expect(await play.finish("click")?.text == "Clicked." && play.times("step") == 3)
+        #expect(mock.requests[3].body["input"].items.last { $0["type"].string == "function_call" }?["arguments"].string == "{}")
     }
 
     @Test func jsonKeepsItsOrder() {

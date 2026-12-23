@@ -27,6 +27,16 @@ public final class Eyes: @unchecked Sendable {
     private var frame = CGDisplayBounds(CGMainDisplayID())
     private var woken: Set<pid_t> = []
     private var content: (SCShareableContent, Date)?
+    /// What a look found, and the display and the controls that the engine then means.
+    private struct Look: @unchecked Sendable {
+        var sight: Sight
+        var frame: CGRect?
+        var nodes: [AXUIElement] = []
+    }
+    /// A look that began before anybody asked for it.
+    private var early: (app: pid_t, hide: [String], at: Date, look: Task<Look, Never>)?
+    /// An early look counts for this many seconds.
+    private static let fresh = 0.6
 
     public init() {}
 
@@ -53,28 +63,51 @@ public final class Eyes: @unchecked Sendable {
     /// Gets ready while the person still types or speaks.
     public func prepare() async { _ = await shareable() }
 
+    /// Looks already, because a request is about to come. `see` takes this look if it comes soon.
+    /// Until then it changes nothing: the engine may still work with the controls of the last list.
+    public func glance(app: NSRunningApplication?, hide: [String]) {
+        guard let app else { return }
+        lock.withLock {
+            early = (app.processIdentifier, hide, Date(), Task.detached(priority: .userInitiated) { [self] in await look(app, hide, nil) })
+        }
+    }
+
     public func see(app: NSRunningApplication?, settle: Int = 0, hide: [String] = [], part: CGRect? = nil) async -> Sight {
         if settle > 0 { try? await Task.sleep(for: .milliseconds(settle)) }
         guard let app else { return Sight(fields: ["app": "", "nodes": []]) }
+        let early = lock.withLock {
+            defer { self.early = nil }
+            return self.early
+        }
+        let fits = early.map { settle == 0 && part == nil && $0.app == app.processIdentifier && $0.hide == hide && Date().timeIntervalSince($0.at) < Self.fresh } ?? false
+        let look = if fits, let early { await early.look.value } else { await look(app, hide, part) }
+        lock.withLock {
+            frame = look.frame ?? frame
+            nodes = look.nodes
+        }
+        return look.sight
+    }
+
+    private func look(_ app: NSRunningApplication, _ hide: [String], _ part: CGRect?) async -> Look {
         wake(app)
         let id = app.bundleIdentifier ?? ""
         if hide.contains(id) {
             let size = display.size
-            return Sight(fields: ["app": app.localizedName ?? "", "bundle": id, "w": size.width, "h": size.height])
+            return Look(sight: Sight(fields: ["app": app.localizedName ?? "", "bundle": id, "w": size.width, "h": size.height]))
         }
         let element = AX.app(app.processIdentifier)
         let window = AX.window(of: element)
         let screen = Self.screen(under: window.flatMap(AX.frame))
-        lock.withLock { frame = CGDisplayBounds(screen) }
+        let frame = CGDisplayBounds(screen)
 
         async let picture = photograph(screen, hide: hide, part: part)
-        var fields = read(element, window, on: CGDisplayBounds(screen))
+        var (fields, nodes) = read(element, window, on: frame)
         let shot = await picture
         fields["app"] = app.localizedName ?? ""
         fields["bundle"] = id
         fields["pw"] = shot?.width ?? 0
         fields["locked"] = IsSecureEventInputEnabled()
-        return Sight(fields: fields, picture: shot?.data)
+        return Look(sight: Sight(fields: fields, picture: shot?.data), frame: frame, nodes: nodes)
     }
 
     // MARK: The list
@@ -104,7 +137,7 @@ public final class Eyes: @unchecked Sendable {
         var gone = false
     }
 
-    private func read(_ app: AXUIElement, _ window: AXUIElement?, on display: CGRect) -> [String: Any] {
+    private func read(_ app: AXUIElement, _ window: AXUIElement?, on display: CGRect) -> ([String: Any], [AXUIElement]) {
         var found: [Node] = []
         var visits = 0
         var busy = false
@@ -174,15 +207,14 @@ public final class Eyes: @unchecked Sendable {
 
         found.removeAll(where: \.gone)
         let ids = lock.withLock {
-            nodes = found.map(\.element)
             if numbers.count > 3000 { numbers = [:] }
-            return nodes.map { node in
-                let control = Control(element: node)
+            return found.map { node in
+                let control = Control(element: node.element)
                 if numbers[control] == nil { numbers[control] = numbers.count + 1 }
                 return numbers[control]!
             }
         }
-        return [
+        let fields: [String: Any] = [
             "window": window.map { AX.text($0, kAXTitleAttribute) } ?? "",
             "w": display.width, "h": display.height, "busy": busy,
             "nodes": zip(ids, found).map { id, n -> [String: Any] in
@@ -190,6 +222,7 @@ public final class Eyes: @unchecked Sendable {
                  "x": n.frame.minX - display.minX, "y": n.frame.minY - display.minY, "w": n.frame.width, "h": n.frame.height]
             },
         ]
+        return (fields, found.map(\.element))
     }
 
     // MARK: Right now

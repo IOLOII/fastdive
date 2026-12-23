@@ -1,6 +1,6 @@
 {
   "name": "fastdive-line",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "description": "Brings FaceTime calls on a Chert line to Fastdive on this Mac",

@@ -60,6 +60,19 @@ struct Tool {
     let schema: JSON
 }
 
+extension JSON {
+    /// A schema with a type wherever there is a list of choices. Google wants one, and OpenAI takes it too.
+    var typed: JSON {
+        switch self {
+        case .atom: return self
+        case .list(let all): return .list(all.map(\.typed))
+        case .object(let all):
+            let inner = JSON.object(all.map { ($0.key, $0.value.typed) })
+            return self["enum"].items.isEmpty || !self["type"].string.isEmpty ? inner : inner.with("type", "string")
+        }
+    }
+}
+
 /// What a tool or the person shows a model.
 enum Part {
     case text(String)

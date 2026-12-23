@@ -112,6 +112,8 @@ final class Dive {
     @ObservationIgnored private var guessed = false
     /// The words that may be all of the request.
     @ObservationIgnored private var enough = ""
+    /// The apps that the engine wants left out of every picture. Before it says so, nothing is looked at.
+    @ObservationIgnored private var hide: [String]?
     /// When it began to wait for words, and what it said while it waits.
     @ObservationIgnored private var waiting = (since: Date.distantPast, hint: "")
     /// Nobody is there: the screen is locked or asleep.
@@ -147,6 +149,10 @@ final class Dive {
         }
         mouth.onQuiet = { [unowned self] in finish() }
         voice.onWords = { [unowned self] in heard($0) }
+        voice.onHush = { [unowned self] in
+            // The screen is ready then when the words are.
+            if phase == .listening, let hide { eyes.glance(app: front, hide: hide) }
+        }
         voice.onPause = { [unowned self] in guess($0) }
         voice.onEnd = { [unowned self] in ended($0) }
         voice.onProblem = { [unowned self] in
@@ -660,6 +666,7 @@ final class Dive {
             session?.stop()
         case "ready":
             link = .ready
+            hide = c.hide
         case "offline":
             link = .offline(c.why ?? "")
             if phase == .working { end("Claude Code does not start. See Setup in the menu.", .sorry) }
@@ -671,8 +678,8 @@ final class Dive {
             ink.wipe(points: true)
             watch.mode = c.show == true ? .escape : .takeover
         case "enough":
-            // Nothing was started, so there may still be a guess when the person goes on.
-            guessed = false
+            // If nothing was started, there may still be a guess when the person goes on.
+            guessed = c.held == true
             voice.pause = Voice.shorter
         case "mood":
             mood = Self.moods[c.mood ?? ""] ?? .calm

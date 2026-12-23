@@ -108,7 +108,8 @@ final class DirectSession: Session {
                 ask(.hook, ["subtype": "hook_callback", "callback_id": hook.id, "tool_use_id": .text(call.id), "input": ["hook_event_name": "PostToolUse"]])
             }
         case .hook:
-            if answer["continue"].bool == false { enough = true }
+            // A later call in the same answer can still have something to do.
+            enough = answer["continue"].bool == false
         }
         proceed()
     }
@@ -187,6 +188,8 @@ final class DirectSession: Session {
                 guard let round = reader?.round else { return }
                 (reader, used) = (nil, Date())
                 if let trouble { return fail(trouble) }
+                // The engine ends a turn early only when no other call is still to come.
+                tell(["type": "stream_event", "event": ["type": "message_stop"], "parent_tool_use_id": .null])
                 turns[turns.count - 1].rounds.append(round)
                 if round.calls.isEmpty { return finish(round.text) }
                 proceed()

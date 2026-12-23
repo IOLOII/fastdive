@@ -92,7 +92,15 @@ public final class Hands: @unchecked Sendable {
             if step.ctrl == true { held.insert(.maskControl) }
             if step.opt == true { held.insert(.maskAlternate) }
             if step.shift == true { held.insert(.maskShift) }
-            try key(step.key ?? "", held)
+            if let sound = Sound(rawValue: step.key ?? "") {
+                for _ in 0..<min(max(Int(step.amount ?? 1), 1), 10) {
+                    try check()
+                    if let why = sound.press({ send($0, $0.flags) }) { throw Failure(why: why) }
+                    pause(0.02)
+                }
+            } else {
+                try key(step.key ?? "", held)
+            }
         case "scroll":
             try scroll(step.amount ?? 0, at: point, front, check)
         case "menu":

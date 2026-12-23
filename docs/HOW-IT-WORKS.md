@@ -10,7 +10,7 @@ you speak ─► Voice ─► engine ─► Claude (one warm session, Sonnet 5.6
 | --- | --- | --- |
 | Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to Claude Code, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
 | Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
-| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), and the session: Claude Code, the Claude API or Gemini. |
+| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), and the session: Claude Code, or the API of Claude, Gemini or OpenAI. |
 | App | `Sources/Fastdive` | Menu bar, mascot, voice, ears, drawings, setup. |
 | Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
 
@@ -21,8 +21,11 @@ Nothing waits for its turn.
 - Claude Code is already running when you speak.
 - The list and the picture of the screen go with your words, so Claude's first answer is a step and not a look around.
 - Each step runs as soon as it is complete, while Claude still writes the next one.
+- The screen is read while you fall silent, so it's ready when your words are.
 - Claude starts at your first short silence. If you go on talking, what it had is thrown away unseen.
-- Plain requests need no model at all: "open Safari", "scroll down", "new tab", "google the weather in Delhi", or "click Save" when exactly one control in front has that name. In our tests with a recorded voice, the click came 0.25 to 0.4 seconds after the last word, and 1.3 to 1.4 seconds when Claude chose it. These steps are weighed like all others, so "click Send" still asks first. When the name is not clear, Claude takes over.
+- "Open Notes and write milk" opens Notes as soon as you're done, while Claude still thinks about the rest.
+- When the new screen itself shows that typing, a choice or a tick worked, Fastdive says so at once and Claude doesn't look again. On a played form, "set the plan to large" took 1.8 seconds from request to spoken answer instead of 3.0 (medians of 4 and 5 real requests). A click on a button like Save still gets the second look.
+- Plain requests need no model at all, also several in one sentence: "open Safari", "scroll down", "new tab", "volume up", "google the weather in Delhi", or "click Save" when exactly one control in front has that name. In our tests with a recorded voice, the click came 0.25 to 0.4 seconds after the last word, and 1.3 to 1.4 seconds when Claude chose it. These steps are weighed like all others, so "click Send" still asks first. When the name is not clear, Claude takes over.
 
 After ten quiet minutes the session ends, and the next request starts a new one.
 

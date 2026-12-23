@@ -7,7 +7,7 @@ final class Mock: @unchecked Sendable {
     enum Step {
         case head(Int, [String: String] = ["Content-Type": "text/event-stream"])
         /// The bytes arrive in small pieces that do not care for lines or letters.
-        case send(String)
+        case send(String, by: Int = 61)
         case wait(Double)
         /// The connection breaks.
         case drop
@@ -17,6 +17,8 @@ final class Mock: @unchecked Sendable {
         let line: String
         let headers: [String: String]
         let body: JSON
+        /// The connection that it came over.
+        let connection: ObjectIdentifier
         var asks: Bool { line.hasPrefix("POST") }
     }
 
@@ -67,7 +69,7 @@ final class Mock: @unchecked Sendable {
             }) { $1 }
             let body = all[gap.upperBound...]
             guard body.count >= Int(headers["content-length"] ?? "0")! else { return take(connection, all) }
-            let request = Request(line: lines[0], headers: headers, body: JSON(Data(body)) ?? .null)
+            let request = Request(line: lines[0], headers: headers, body: JSON(Data(body)) ?? .null, connection: ObjectIdentifier(connection))
             let steps: [Step] = lock.withLock {
                 self.got.append(request)
                 if !request.asks {
@@ -90,8 +92,8 @@ final class Mock: @unchecked Sendable {
         case .head(let status, let headers):
             let lines = ["HTTP/1.1 \(status) X", "Transfer-Encoding: chunked"] + headers.map { "\($0): \($1)" }
             write(Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8), connection) { self.play(rest, connection) }
-        case .send(let text):
-            pieces(Data(text.utf8), connection) { self.play(rest, connection) }
+        case .send(let text, let size):
+            pieces(Data(text.utf8), size, connection) { self.play(rest, connection) }
         case .wait(let seconds):
             queue.asyncAfter(deadline: .now() + seconds) { self.play(rest, connection) }
         case .drop:
@@ -99,11 +101,11 @@ final class Mock: @unchecked Sendable {
         }
     }
 
-    private func pieces(_ data: Data, _ connection: NWConnection, _ then: @escaping () -> Void) {
+    private func pieces(_ data: Data, _ size: Int, _ connection: NWConnection, _ then: @escaping () -> Void) {
         if data.isEmpty { return then() }
-        let piece = data.prefix(61)
+        let piece = data.prefix(size)
         write(Data("\(String(piece.count, radix: 16))\r\n".utf8) + piece + Data("\r\n".utf8), connection) {
-            self.pieces(Data(data.dropFirst(61)), connection, then)
+            self.pieces(Data(data.dropFirst(size)), size, connection, then)
         }
     }
 

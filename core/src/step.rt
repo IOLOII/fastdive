@@ -177,6 +177,23 @@ const NAMED: &[(&str, &str)] = &[
     ("slash", "/"),
 ];
 
+/// The keys for sound in the top row, and what the person reads when one is pressed.
+pub const SOUND: &[(&str, &str)] = &[
+    ("volume_up", "Louder"),
+    ("volume_down", "Quieter"),
+    ("mute", "Sound off"),
+    ("unmute", "Sound on"),
+    ("play", "Play"),
+    ("pause", "Pause"),
+    ("next_track", "Next track"),
+    ("previous_track", "Previous track"),
+];
+
+/// What a key for sound does, or nothing for all other keys.
+pub fn sound(key: &str) -> Option<&'static str> {
+    SOUND.iter().find(|(n, _)| *n == key).map(|(_, does)| *does)
+}
+
 impl Keys {
     pub fn read(text: &str) -> Option<Keys> {
         let mut k = Keys { cmd: false, ctrl: false, opt: false, shift: false, key: String::new() };
@@ -224,6 +241,9 @@ impl Keys {
 fn key_name(name: &str) -> Option<String> {
     if let Some((_, key)) = NAMED.iter().find(|(n, _)| *n == name) {
         return Some(String::from(*key));
+    }
+    if sound(name).is_some() {
+        return Some(String::from(name));
     }
     let is_function = match name.strip_prefix('f') {
         Some(digits) => match digits.parse::<u32>() {

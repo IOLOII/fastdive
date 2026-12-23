@@ -73,6 +73,11 @@ pub fn run() -> Vec<&'static str> {
     check(drawings_stay_until_they_are_wiped(), "drawings stay until they are wiped");
     check(a_drawing_without_a_place_is_told(), "a drawing without a place is told");
     check(careful_asks_once_for_a_call(), "careful asks once for a call");
+    check(what_the_screen_shows_needs_no_second_look(), "what the screen shows needs no second look");
+    check(what_it_does_not_show_is_looked_at(), "what it does not show is looked at");
+    check(joined_requests_need_no_model(), "joined requests need no model");
+    check(the_first_app_opens_at_once(), "the first app opens at once");
+    check(the_first_app_waits_for_all_words(), "the first app waits for all words");
     check(a_dead_session_comes_back(), "a dead session comes back");
     failed
 }
@@ -131,6 +136,7 @@ fn plain_requests_need_no_model() -> bool {
         && is("Notes kholo.", Verb::OpenApp, "Notes") && is("chrome open kar do", Verb::OpenApp, "Google Chrome") && is("scroll karo neeche", Verb::Scroll, "")
         && is("go to velofy.co", Verb::OpenUrl, "https://velofy.co") && is("scroll down", Verb::Scroll, "")
         && is("Can you please open my notes?", Verb::OpenApp, "Notes") && is("open YouTube", Verb::OpenUrl, "https://www.youtube.com")
+        && is("Turn up the volume.", Verb::Key, "volume_up") && is("awaaz band karo", Verb::Key, "mute") && is("pause the music", Verb::Key, "pause") && quick::read("mute", &apps).is_none() && quick::read("pause", &apps).is_none()
         && is("Google weather in Delhi & Pune.", Verb::OpenUrl, "https://www.google.com/search?q=weather+in+delhi+%26+pune") && is("chai recipe google karo", Verb::OpenUrl, "https://www.google.com/search?q=chai+recipe")
         && ["google docs", "youtube", "google it", "search for milk", "google cats and open the first one"].iter().all(|s| quick::read(s, &apps).is_none())
         && quick::read("open safari and go to velofy.co", &apps).is_none() && quick::read("open the last mail", &apps).is_none()
@@ -163,7 +169,7 @@ fn plain_requests_find_their_control() -> bool {
     clicks.iter().all(|(ask, want)| id(ask) == *want) && none.iter().all(|ask| quick::on_screen(ask, &notes).is_none())
         && key("New tab", &chrome) == "cmd+t" && key("go back", &chrome) == "cmd+[" && key("new tab", &notes) == "" && key("paste it", &notes) == "cmd+v"
         && key("press enter", &notes) == "enter" && key("press command shift T", &notes) == "command+shift+t" && key("hit page down", &notes) == "page_down" && key("press the space bar", &notes) == "space"
-        && key("press b", &notes) == "" && quick::on_screen("click save", &private).is_none() && quick::on_screen("copy", &private).is_none()
+        && key("press mute", &notes) == "" && key("press pause", &notes) == "" && key("press b", &notes) == "" && quick::on_screen("click save", &private).is_none() && quick::on_screen("copy", &private).is_none()
 }
 
 /// How many requests have gone to Claude.
@@ -203,10 +209,19 @@ fn a_plain_click_needs_no_model() -> bool {
     let mut o = Play::new("", "");
     o.event("{\"type\":\"apps\",\"names\":[\"Safari\"]}");
     o.event("{\"type\":\"guess\",\"text\":\"open safari\"}");
+    // A new tab harms nobody, and a click might.
+    let mut t = Play::new("", "");
+    t.event("{\"type\":\"guess\",\"text\":\"new tab\"}");
+    t.screen(CHROME, NODES);
+    let mut soon = t.last("enough") && t.newest("enough").get("held").is_true() && t.times("where") == 0 && g.times("enough") == 0;
+    // The person left. Later the same words begin with a new look, because another app may be in front.
+    t.event("{\"type\":\"stop\"}");
+    t.event("{\"type\":\"ask\",\"text\":\"new tab\"}");
+    soon = soon && t.last("see") && t.times("where") == 0;
     // A search may go on after a breath, so it waits as long as everything else.
     let mut w = Play::new("", "");
     w.event("{\"type\":\"guess\",\"text\":\"google best pizza\"}");
-    places && clicks && done && told && asked(&p) == 1 && quiet && runs && m.times("where") == 0 && asked(&m) == 1 && o.last("enough") && o.times("step") == 0 && w.times("enough") == 0 && w.times("see") == 0
+    soon && places && clicks && done && told && asked(&p) == 1 && quiet && runs && m.times("where") == 0 && asked(&m) == 1 && o.last("enough") && o.times("step") == 0 && w.times("enough") == 0 && w.times("see") == 0
 }
 
 fn a_plain_click_is_weighed() -> bool {
@@ -643,6 +658,7 @@ fn clicks_stay_on_the_screen() -> bool {
     middle && w.get("x").num() == Some(999.0) && w.get("y").num() == Some(0.0)
 }
 
+const CHROME: &str = "\"app\":\"Google Chrome\",\"bundle\":\"com.google.Chrome\",\"window\":\"New Tab\"";
 const FIELD: &str = ",\"focus\":{\"r\":\"AXTextArea\",\"n\":\"Message\"}";
 const CHAT: &str = "\"app\":\"Slack\",\"bundle\":\"com.tinyspeck.slackmacgap\",\"window\":\"general\"";
 
@@ -936,7 +952,7 @@ fn lines_go_around_the_control() -> bool {
     around && ends && inside && free
 }
 
-const DREW: &str = "{\"type\":\"control_request\",\"request_id\":\"h1\",\"request\":{\"subtype\":\"hook_callback\",\"callback_id\":\"drew\",\"input\":{}}}";
+const RAN: &str = "{\"type\":\"control_request\",\"request_id\":\"h1\",\"request\":{\"subtype\":\"hook_callback\",\"callback_id\":\"ran\",\"input\":{}}}";
 
 fn a_drawing_can_be_the_answer() -> bool {
     let goes_on = |p: &Play| match p.lines.last() {
@@ -948,7 +964,7 @@ fn a_drawing_can_be_the_answer() -> bool {
     p.call("scribble", "{\"items\":[{\"kind\":\"write\",\"x\":50,\"y\":60,\"text\":\"6 × 7\\n= 42\"}],\"say\":\"It is forty-two.\"}");
     let d = p.newest("draw");
     let written = d.get("text").str() == "6 × 7\n= 42" && d.get("x").num() == Some(100.0) && d.get("y").num() == Some(120.0) && d.get("side").str().is_empty();
-    p.line(DREW);
+    p.line(RAN);
     let over = !goes_on(&p);
     p.ends("");
     let done = p.newest("done").get("text").str() == "It is forty-two." && p.newest("done").get("ok").is_true();
@@ -956,7 +972,7 @@ fn a_drawing_can_be_the_answer() -> bool {
     let mut q = Play::new("mark it and save", "");
     q.screen(NOTES, NODES);
     q.call("scribble", "{\"items\":[{\"kind\":\"circle\",\"id\":1}]}");
-    q.line(DREW);
+    q.line(RAN);
     written && over && done && goes_on(&q) && q.times("say") == 0
 }
 
@@ -967,7 +983,7 @@ fn drawings_stay_until_they_are_wiped() -> bool {
     let mut p = Play::new("draw a line", "");
     p.screen(NOTES, NODES);
     p.call("scribble", "{\"items\":[{\"kind\":\"lines\",\"points\":[10,10,50,50]}],\"say\":\"There.\"}");
-    p.line(DREW);
+    p.line(RAN);
     p.ends("");
     p.event("{\"type\":\"guess\",\"text\":\"clear it\"}");
     p.event("{\"type\":\"ask\",\"text\":\"clear it\"}");
@@ -992,7 +1008,7 @@ fn a_drawing_without_a_place_is_told() -> bool {
     p.screen(NOTES, NODES);
     p.call("scribble", "{\"items\":[{\"kind\":\"circle\",\"id\":1},{\"kind\":\"circle\",\"id\":99}],\"say\":\"Marked.\"}");
     let (text, failed) = p.result();
-    p.line(DREW);
+    p.line(RAN);
     let mut q = Play::new("mark it", "");
     q.screen(NOTES, NODES);
     q.call("scribble", "{\"items\":[{\"kind\":\"circle\"}]}");
@@ -1025,4 +1041,186 @@ fn a_dead_session_comes_back() -> bool {
     let gives_up = p.last("offline") && p.times("spawn") == 3;
     p.event("{\"type\":\"ask\",\"text\":\"again\"}");
     told && gives_up && p.times("spawn") == 4
+}
+
+// Fast ends and fast starts
+
+/// A form with a field, a pop-up, a box and a button, and what they hold.
+fn form(city: &str, plan: &str, news: &str) -> String {
+    format!("[{{\"r\":\"AXTextField\",\"n\":\"City\",\"v\":\"{}\",\"x\":10,\"y\":10,\"w\":80,\"h\":20,\"f\":true}},{{\"r\":\"AXPopUpButton\",\"n\":\"Plan\",\"v\":\"{}\",\"x\":10,\"y\":40,\"w\":80,\"h\":20}},{{\"r\":\"AXCheckBox\",\"n\":\"News\",\"v\":\"{}\",\"x\":10,\"y\":70,\"w\":80,\"h\":20}},{{\"r\":\"AXButton\",\"n\":\"Save\",\"x\":10,\"y\":100,\"w\":80,\"h\":20}}]", city, plan, news)
+}
+
+const WRITTEN: &str = "{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"message_stop\"}}";
+
+/// Plays one call with closing words, up to the new screen, and Claude Code's question after it.
+fn acted(steps: &str, count: usize, after: &str) -> Play {
+    let mut p = Play::new("fill it in", "");
+    p.screen(NOTES, &form("Pune", "Small", "off"));
+    p.call("act", &format!("{{\"steps\":[{}],\"say\":\"It is in.\"}}", steps));
+    p.line(WRITTEN);
+    for _ in 0..count {
+        p.here(NOTES, "");
+        p.ok();
+    }
+    p.screen(NOTES, after);
+    // Without proof it looks once more, when the Mac had time to show it.
+    if p.last("see") {
+        p.screen(NOTES, after);
+    }
+    p.line(RAN);
+    p
+}
+
+/// Whether Claude's turn ended there, with the words said aloud.
+fn ended_there(p: &Play) -> bool {
+    let over = match p.lines.last() {
+        Some(v) => v.get("response").get("request_id").str() == "h1" && v.get("response").get("response").get("continue") == &Value::Bool(false),
+        None => false,
+    };
+    over && p.aloud() == ["It is in."]
+}
+
+fn what_the_screen_shows_needs_no_second_look() -> bool {
+    let one = "{\"do\":\"type\",\"id\":1,\"text\":\"Delhi\",\"replace\":true}";
+    let mut p = acted(one, 1, &form("Delhi", "Small", "off"));
+    let over = ended_there(&p) && p.times("done") == 0;
+    p.ends("");
+    let done = p.newest("done").get("text").str() == "It is in." && p.newest("done").get("ok").is_true() && p.aloud().len() == 1;
+    // Claude still gets the new screen, for the next request.
+    let told = p.result().0.contains("Delhi");
+    let all = "{\"do\":\"type\",\"text\":\" City\"},{\"do\":\"key\",\"text\":\"tab\"},{\"do\":\"choose\",\"id\":2,\"text\":\"large\"},{\"do\":\"click\",\"id\":3}";
+    // It looks at once. A slow window gets its time, and can still prove it then.
+    let mut slow = Play::new("fill it in", "");
+    slow.screen(NOTES, &form("Pune", "Small", "off"));
+    slow.call("act", &format!("{{\"steps\":[{}],\"say\":\"It is in.\"}}", one));
+    slow.line(WRITTEN);
+    slow.here(NOTES, "");
+    slow.ok();
+    let at_once = slow.last("see") && slow.newest("see").get("settle").num() == Some(0.0);
+    slow.screen(NOTES, &form("Pune", "Small", "off"));
+    let again = slow.last("see") && slow.newest("see").get("settle").num() == Some(40.0) && slow.aloud().is_empty() && slow.times("say") == 0;
+    slow.screen(NOTES, &form("Delhi", "Small", "off"));
+    slow.line(RAN);
+    // Another call may still come while Claude writes, so nothing ends there.
+    let mut more = Play::new("fill it in", "");
+    more.screen(NOTES, &form("Pune", "Small", "off"));
+    more.line("{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":{\"type\":\"message_start\"}}");
+    more.call("act", &format!("{{\"steps\":[{}],\"say\":\"It is in.\"}}", one));
+    more.here(NOTES, "");
+    more.ok();
+    more.screen(NOTES, &form("Delhi", "Small", "off"));
+    more.screen(NOTES, &form("Delhi", "Small", "off"));
+    more.line(RAN);
+    let goes_on = more.result().0.contains("Delhi") && !ended_there(&more) && more.aloud().is_empty();
+    goes_on && at_once && again && ended_there(&slow) && over && done && told && ended_there(&acted(all, 4, &form("Pune City", "Large", "on")))
+}
+
+fn what_it_does_not_show_is_looked_at() -> bool {
+    let kind = "{\"do\":\"type\",\"id\":1,\"text\":\"Delhi\",\"replace\":true}";
+    let tick = "{\"do\":\"click\",\"id\":3}";
+    let save = "{\"do\":\"click\",\"id\":4}";
+    let key = "{\"do\":\"key\",\"text\":\"cmd+s\"}";
+    let looks = |steps: &str, count: usize, city: &str, news: &str| {
+        let mut p = acted(steps, count, &form(city, "Small", news));
+        // Claude looks, and only then it is said aloud.
+        let waits = !ended_there(&p) && p.aloud().is_empty() && p.times("say") == 1;
+        p.ends("ok");
+        waits && p.aloud() == ["It is in."] && p.newest("done").get("ok").is_true()
+    };
+    // Other words in the field, a box that did not change, and steps that leave no trace in the list.
+    looks(kind, 1, "Delhi Cantt", "off") && looks(kind, 1, "delhi", "off") && looks(&format!("{},{}", kind, tick), 2, "Delhi", "off") && looks(&format!("{},{}", kind, save), 2, "Delhi", "off")
+        && looks(&format!("{},{}", kind, key), 2, "Delhi", "off") && looks(tick, 1, "Delhi", "off")
+}
+
+fn joined_requests_need_no_model() -> bool {
+    let apps = "{\"type\":\"apps\",\"names\":[\"Safari\",\"Notes\"]}";
+    let known = vec![String::from("Safari"), String::from("Notes")];
+    let count = |ask: &str| quick::steps(ask, &known).len();
+    let mut v = Play::new("", "");
+    v.event("{\"type\":\"ask\",\"text\":\"Turn up the volume.\"}");
+    let up = v.newest("step");
+    let loud = up.get("key").str() == "volume_up" && up.get("amount").num() == Some(3.0) && up.get("label").str() == "Louder" && asked(&v) == 0;
+    let read = count("Open Safari and go to velofy.co.") == 2 && count("open notes, then scroll down and then open safari") == 3 && count("Safari kholo aur neeche scroll karo") == 2 && count("open safari") == 1
+        && count("google cats and dogs") == 1 && count("open safari and click the first link") == 0 && count("open safari and") == 0 && count("") == 0 && count("open notes and write milk") == 0;
+    let mut p = Play::new("", "");
+    p.event(apps);
+    p.event("{\"type\":\"ask\",\"text\":\"open safari and scroll down\"}");
+    let first = p.times("step") == 1 && p.newest("step").get("text").str() == "Safari";
+    p.ok();
+    let second = p.times("step") == 2 && p.newest("step").get("verb").str() == "scroll" && p.times("done") == 0;
+    p.ok();
+    let done = p.last("done") && asked(&p) == 0;
+    // Stop counts between them too.
+    let mut s = Play::new("", "");
+    s.event(apps);
+    s.event("{\"type\":\"ask\",\"text\":\"open safari and scroll down\"}");
+    s.event("{\"type\":\"stop\"}");
+    s.ok();
+    // Claude does the rest when one of them fails.
+    let mut f = Play::new("", "");
+    f.event(apps);
+    f.event("{\"type\":\"ask\",\"text\":\"open safari and scroll down\"}");
+    let n = f.n();
+    f.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":false,\"why\":\"no\"}}", n));
+    f.screen(NOTES, NODES);
+    loud && read && first && second && done && s.times("step") == 1 && s.times("done") == 0 && f.times("step") == 1 && asked(&f) == 1
+}
+
+const OPEN_NOTES: &str = "{\"steps\":[{\"do\":\"open_app\",\"text\":\"Notes\"},{\"do\":\"key\",\"text\":\"cmd+n\"}]}";
+
+fn the_first_app_opens_at_once() -> bool {
+    let start = |more: &str| {
+        let mut p = Play::new("", "");
+        p.event("{\"type\":\"apps\",\"names\":[\"Notes\"]}");
+        p.event(&format!("{{\"type\":\"ask\",\"text\":\"open notes and write milk\"{}}}", more));
+        p.screen(CHAT, NODES);
+        p
+    };
+    let mut p = start("");
+    // Claude has the request before the app opens, and its own steps wait for that.
+    let opens = asked(&p) == 1 && p.last("step") && p.newest("step").get("verb").str() == "open_app" && p.times("done") == 0;
+    p.call("act", OPEN_NOTES);
+    let waits = p.times("where") == 0;
+    p.ok();
+    p.here(NOTES, "");
+    p.ok();
+    p.here(NOTES, "");
+    let goes_on = p.times("step") == 3 && p.newest("step").get("key").str() == "n";
+    // It could not open: Claude's own steps say what is wrong.
+    let mut f = start("");
+    f.call("act", OPEN_NOTES);
+    let n = f.n();
+    f.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":false}}", n));
+    let tries = f.last("where") && f.times("done") == 0;
+    // Stop ends it, and what comes too late changes nothing.
+    let mut s = start("");
+    let late = s.n();
+    s.event("{\"type\":\"stop\"}");
+    s.event(&format!("{{\"type\":\"step\",\"n\":{},\"ok\":true}}", late));
+    let stops = s.last("stopped") && s.times("halt") == 1;
+    opens && waits && goes_on && tries && stops && start(",\"careful\":true").times("step") == 0 && start(",\"show\":true").times("step") == 0
+}
+
+fn the_first_app_waits_for_all_words() -> bool {
+    let start = || {
+        let mut p = Play::new("", "");
+        p.event("{\"type\":\"apps\",\"names\":[\"Notes\"]}");
+        p.event("{\"type\":\"guess\",\"text\":\"open notes and write milk\"}");
+        p.screen(CHAT, NODES);
+        p.call("act", OPEN_NOTES);
+        p
+    };
+    let mut p = start();
+    let quiet = asked(&p) == 1 && p.times("step") + p.times("begin") + p.times("where") == 0;
+    p.event("{\"type\":\"ask\",\"text\":\"Open Notes and write milk.\"}");
+    let opens = p.times("step") == 1 && p.times("where") == 0 && asked(&p) == 1;
+    p.ok();
+    p.here(NOTES, "");
+    let once = p.times("step") == 2;
+    // The person went on, or left.
+    let mut q = start();
+    q.event("{\"type\":\"heard\",\"text\":\"open notes and write milk in\"}");
+    let mut r = start();
+    r.event("{\"type\":\"stop\"}");
+    quiet && opens && once && q.times("step") == 0 && r.times("step") == 0
 }

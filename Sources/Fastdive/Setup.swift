@@ -46,18 +46,20 @@ final class Setup {
         dive.brain = brain
     }
 
+    /// A key for another provider than the chosen one switches to that one.
     func tryKey() {
-        let (brain, new) = (dive.brain, key.trimmingCharacters(in: .whitespacesAndNewlines))
+        let (chosen, new) = (dive.brain, key.trimmingCharacters(in: .whitespacesAndNewlines))
+        let brain = Brain.whose(new) ?? chosen
         guard !trying, !new.isEmpty else { return }
         (trying, problem) = (true, nil)
         Task {
             let wrong = await brain.test(new)
             trying = false
-            guard brain == dive.brain else { return }
+            guard chosen == dive.brain else { return }
             problem = wrong ?? (Keychain.own.save(new, as: brain.rawValue) ? nil : "The keychain of this Mac did not take the key.")
             if problem == nil {
                 key = ""
-                dive.reconnect()
+                if brain == chosen { dive.reconnect() } else { dive.brain = brain }
             }
         }
     }
@@ -110,6 +112,8 @@ struct SetupView: View {
                 choice
                 Divider()
                 if dive.brain == .code { claude } else { online }
+                Divider()
+                SpeaksView()
                 Divider()
                 row("Microphone", "To hear its name and what you say. The sound stays on this Mac.", setup.ears) {
                     Button("Allow") { Voice.askToListen() }

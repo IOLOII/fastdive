@@ -2,17 +2,24 @@ import Foundation
 
 /// What Fastdive thinks with. The person chooses.
 public enum Brain: String, CaseIterable, Sendable {
-    case code, claude, gemini
+    case code, claude, gemini, openai
 
     public var name: String {
         switch self {
         case .code: "Claude Code"
         case .claude: "Claude API"
         case .gemini: "Google Gemini"
+        case .openai: "OpenAI"
         }
     }
 
-    public var model: String { self == .gemini ? "Gemini Helium" : "Sonnet 5.6" }
+    public var model: String {
+        switch self {
+        case .code, .claude: "Sonnet 5.6"
+        case .gemini: "Gemini Helium"
+        case .openai: "GPT-6.1 Terra"
+        }
+    }
 
     /// Where the words and the picture of the screen go.
     public var goes: String {
@@ -20,6 +27,7 @@ public enum Brain: String, CaseIterable, Sendable {
         case .code: "Your words and a picture of the screen go to Anthropic, through your own Claude account."
         case .claude: "Your words and a picture of the screen go to Anthropic, with your own key. You pay Anthropic for what you use."
         case .gemini: "New, and not tried much yet. Your words and a picture of the screen go to Google, with your own key. With a free key, Google may use them, and people there may see them."
+        case .openai: "New, and not tried much yet. Your words and a picture of the screen go to OpenAI, with your own key. You pay OpenAI for what you use."
         }
     }
 
@@ -29,7 +37,17 @@ public enum Brain: String, CaseIterable, Sendable {
         case .code: nil
         case .claude: URL(string: "https://platform.claude.com/keys/api-keys")
         case .gemini: URL(string: "https://aistudio.google.com/apikey")
+        case .openai: URL(string: "https://platform.openai.com/settings/organization/api-keys")
         }
+    }
+
+    /// Whose key this is, when its first letters tell. Others than OpenAI also begin theirs with
+    /// sk-, so an old one of OpenAI is known by the letters that all of its keys have inside.
+    public static func whose(_ key: String) -> Brain? {
+        func begins(_ all: String...) -> Bool { all.contains(where: key.hasPrefix) }
+        if begins("sk-ant-") { return .claude }
+        if begins("AIza", "AQ.") { return .gemini }
+        return begins("sk-proj-", "sk-svcacct-", "sk-admin-") || begins("sk-") && key.contains("T3BlbkFJ") ? .openai : nil
     }
 
     private var provider: Provider? {
@@ -37,6 +55,7 @@ public enum Brain: String, CaseIterable, Sendable {
         case .code: nil
         case .claude: Anthropic()
         case .gemini: Google()
+        case .openai: OpenAI()
         }
     }
 

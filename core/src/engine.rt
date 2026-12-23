@@ -6,7 +6,7 @@ use crate::json::{self, Object, Value};
 use crate::kernel;
 use crate::prompt;
 use crate::quick;
-use crate::screen::{Screen, Thing, PRIVATE};
+use crate::screen::{Screen, PRIVATE};
 use crate::step::{self, Keys, Step, Verb};
 use crate::talk;
 use crate::wire::{self, Reader, Reply, Said};
@@ -44,6 +44,8 @@ enum Doing {
 #[derive(Clone, Copy, PartialEq)]
 enum See {
     Ask,
+    /// Right after the steps. It counts only when it shows that they worked.
+    Proof,
     After,
     Look,
 }
@@ -123,6 +125,8 @@ pub struct Engine {
     kept: Vec<String>,
     /// The step of a guess that needs no model. It runs once the words are certain.
     plain: Option<Step>,
+    /// The app that the request opens first is opening, while Claude thinks about the rest.
+    ahead: bool,
     /// A plain step was tried for this request already.
     tried: bool,
     /// The last words were a question, so what comes next may be its answer.
@@ -138,7 +142,8 @@ pub struct Engine {
     /// The question that the person said yes to, until its step runs.
     yes: Option<String>,
     question: String,
-    quick: Option<Step>,
+    /// The steps of a request that needs neither a model nor a look at the screen.
+    quick: Vec<Step>,
     typed: String,
     said: String,
     /// How much of `said` was given to the voice, in bytes.
@@ -150,6 +155,10 @@ pub struct Engine {
     promise: String,
     /// They were said aloud already.
     told: bool,
+    /// They are certainly true, so Claude's turn can end with them.
+    over: bool,
+    /// Claude's message is complete, so no other call is still to come.
+    written: bool,
     /// There is a drawing on the screen, or something that `show` points at.
     drawn: bool,
     pointed: bool,
@@ -176,6 +185,7 @@ impl Engine {
             held: false,
             kept: Vec::new(),
             plain: None,
+            ahead: false,
             tried: false,
             wondered: false,
             show: false,
@@ -187,13 +197,15 @@ impl Engine {
             serial: 0,
             yes: None,
             question: String::new(),
-            quick: None,
+            quick: Vec::new(),
             typed: String::new(),
             said: String::new(),
             voiced: 0,
             spoke: false,
             promise: String::new(),
             told: false,
+            over: false,
+            written: false,
             drawn: false,
             pointed: false,
             ran: 0,
@@ -348,10 +360,11 @@ impl Engine {
         }
         let free = self.up && !self.active && !self.waiting && matches!(self.doing, Doing::Nothing);
         if !show && !careful {
-            if let Some(step) = quick::read(text, &self.apps) {
+            let steps = quick::steps(text, &self.apps);
+            if let Some(last) = steps.last() {
                 // There is nothing to think about, so the person need not be quiet for long. The
                 // words of an address or a search may still go on.
-                if step.verb != Verb::OpenUrl {
+                if last.verb != Verb::OpenUrl {
                     self.tell("enough", json::object());
                 }
                 return;
@@ -394,6 +407,7 @@ impl Engine {
         self.show = show || quick::is_lesson(text);
         self.careful = careful;
         self.plain = None;
+        self.ahead = false;
         self.tried = false;
         self.said.clear();
         self.voiced = 0;
@@ -413,6 +427,7 @@ impl Engine {
                 self.pointed = false;
                 self.tell("begin", json::object().with("show", Value::Bool(self.show)));
                 self.mood("thinking");
+                self.go_ahead();
                 let kept = std::mem::take(&mut self.kept);
                 for line in kept.iter() {
                     self.line(line);
@@ -441,14 +456,28 @@ impl Engine {
             return;
         }
         if !self.show && !careful {
-            if let Some(step) = quick::read(text, &self.apps) {
+            self.quick = quick::steps(text, &self.apps);
+            if let Some(step) = self.quick.first().cloned() {
                 self.mood("working");
-                self.quick = Some(step.clone());
                 self.run(self.turn, &step, "", None);
                 return;
             }
         }
         self.think();
+    }
+
+    /// "Open Notes and write milk": the app opens right away. Claude has the request already, and
+    /// its own steps wait until the app is there.
+    fn go_ahead(&mut self) {
+        if self.held || !self.active || self.tried || self.show || self.careful || !matches!(self.doing, Doing::Nothing) {
+            return;
+        }
+        if let Some(step) = quick::first(&self.asked, &self.apps) {
+            self.ahead = true;
+            self.run(self.turn, &step, "", None);
+            // Claude has done nothing yet.
+            self.ran = 0;
+        }
     }
 
     /// Whether there is a drawing, and the words only ask to wipe it.
@@ -469,8 +498,7 @@ impl Engine {
     }
 
     fn see(&mut self, why: See, settle: u64, tries: u32) {
-        let hide = Value::List(PRIVATE.iter().map(|b| json::text(b)).collect());
-        self.request("see", json::object().with("settle", json::num(settle)).with("hide", hide), Doing::Seeing { why, tries });
+        self.request("see", json::object().with("settle", json::num(settle)).with("hide", hidden()), Doing::Seeing { why, tries });
     }
 
     fn saw(&mut self, screen: Screen, picture: &[u8]) {
@@ -485,12 +513,21 @@ impl Engine {
                 self.screen = Some(screen);
                 self.waiting = false;
                 if self.held {
+                    if quick::is_harmless(&step) {
+                        self.tell("enough", json::object().with("held", Value::Bool(true)));
+                    }
                     self.plain = Some(step);
                 } else {
                     self.take(step);
                 }
                 return;
             }
+        }
+        let proved = matches!(why, See::Proof | See::After) && self.written && self.proves(&screen);
+        if why == See::Proof && !proved {
+            let settle = self.calls.first().map_or(0, settle);
+            self.see(See::After, settle, 0);
+            return;
         }
         let print = screen.print();
         // The window has not caught up with the step yet, or the page is still loading.
@@ -507,8 +544,9 @@ impl Engine {
         self.screen = Some(screen);
         if why == See::Ask {
             self.send(&list, picture);
+            self.go_ahead();
         } else {
-            self.reply(&list, picture);
+            self.reply(&list, picture, proved);
         }
     }
 
@@ -555,8 +593,21 @@ impl Engine {
         }
     }
 
+    /// Whether the new screen itself shows that each step of the first call has worked.
+    fn proves(&self, now: &Screen) -> bool {
+        match (self.calls.first(), &self.screen) {
+            (Some(call), Some(before)) => {
+                call.failed.is_none() && !call.steps.is_empty() && call.steps.iter().all(|s| match s {
+                    Ok(step) => now.proves(step, before),
+                    Err(_) => false,
+                })
+            }
+            _ => false,
+        }
+    }
+
     /// Answers the first call with the new screen, and goes on to the next one.
-    fn reply(&mut self, list: &str, picture: &[u8]) {
+    fn reply(&mut self, list: &str, picture: &[u8], proved: bool) {
         if self.calls.is_empty() {
             return;
         }
@@ -571,12 +622,20 @@ impl Engine {
             self.out.push(Out::Line(wire::result(to, &format!("{}\n{}", head, list), picture, failed)));
             let say = words::clip(call.input.get("say").str(), 200);
             if call.name.as_str() == "act" && !failed && !say.is_empty() && self.calls.is_empty() {
-                // The person can read it now. The happy face waits for Claude's second look.
+                // The person can read it now. The voice and the happy face wait for Claude's second
+                // look, unless there is nothing left to find out. See `Said::Ran`.
                 self.tell("say", json::object().text("text", &say));
+                if proved {
+                    self.said.clear();
+                    self.speak(&say);
+                }
                 self.promise = say;
-                self.told = false;
+                self.told = proved;
+                self.over = proved;
             }
-            self.mood("thinking");
+            if self.promise.is_empty() || !self.over {
+                self.mood("thinking");
+            }
         }
         self.advance();
     }
@@ -596,8 +655,17 @@ impl Engine {
             "act" if call.failed.is_none() && call.next < call.steps.len() => self.place(),
             "act" if call.own => self.taken(),
             "act" if complete => {
+                // With closing words, the end may be in sight already.
+                let hopes = call.failed.is_none() && !call.input.get("say").str().is_empty() && call.steps.iter().all(|s| match (s, &self.screen) {
+                    (Ok(step), Some(now)) => now.can_prove(step),
+                    _ => false,
+                });
                 let settle = settle(call);
-                self.see(See::After, settle, 0);
+                if hopes {
+                    self.see(See::Proof, 0, 0);
+                } else {
+                    self.see(See::After, settle, 0);
+                }
             }
             "act" => {}
             "scribble" | "show" if call.next < call.items.len() => self.draw(),
@@ -683,11 +751,11 @@ impl Engine {
             None => return,
         };
         let moved_on = step.has_place() && screen.bundle != here.bundle;
-        let listed = match target(screen, step.id, step.at) {
+        let listed = match screen.target(step.id, step.at) {
             Some(t) => Named { role: t.role, name: t.name.clone(), secret: t.secret },
             None => Named { role: "", name: String::new(), secret: false },
         };
-        let to = match target(screen, step.to_id, step.to) {
+        let to = match screen.target(step.to_id, step.to) {
             Some(t) => t.name.clone(),
             None => String::new(),
         };
@@ -739,7 +807,7 @@ impl Engine {
         if let Some(call) = self.calls.first() {
             for (i, step) in call.steps.iter().enumerate().skip(call.next) {
                 let name = match (step, &self.screen) {
-                    (Ok(s), Some(screen)) if i > call.next => match target(screen, s.id, s.at) {
+                    (Ok(s), Some(screen)) if i > call.next => match screen.target(s.id, s.at) {
                         Some(t) => t.name.clone(),
                         None => String::new(),
                     },
@@ -841,14 +909,25 @@ impl Engine {
             return;
         }
         self.doing = Doing::Nothing;
-        if let Some(step) = self.quick.take() {
-            if ok {
-                self.notes.push(format!("(Before this, the user asked \"{}\" and it was done.)", self.asked));
-                self.finish(true, "");
-            } else {
+        if self.ahead {
+            // Claude opens the app itself, so nothing is lost when this did not work.
+            self.ahead = false;
+            self.advance();
+            return;
+        }
+        if !self.quick.is_empty() {
+            let step = self.quick.remove(0);
+            if !ok {
                 // Not so plain after all.
+                self.quick.clear();
+                self.tried = true;
                 self.notes.push(format!("({} did not work: {}.)", label(&step, ""), why));
                 self.think();
+            } else if let Some(next) = self.quick.first().cloned() {
+                self.run(self.turn, &next, "", None);
+            } else {
+                self.notes.push(format!("(Before this, the user asked \"{}\" and it was done.)", self.asked));
+                self.finish(true, "");
             }
             return;
         }
@@ -935,12 +1014,13 @@ impl Engine {
             self.out.push(Out::Line(wire::result(to, &words, &[], failed.is_some())));
         }
         if failed.is_none() && !say.is_empty() && self.calls.is_empty() {
-            // The drawing is the answer, so Claude's turn ends here. See `Said::Drew`.
+            // The drawing is the answer, so Claude's turn ends here. See `Said::Ran`.
             self.said.clear();
             self.tell("say", json::object().text("text", &say));
             // It talks while the pen still moves.
             self.speak(&say);
             self.told = true;
+            self.over = true;
             self.promise = say;
         }
         self.advance();
@@ -983,8 +1063,7 @@ impl Engine {
             }
             _ => None,
         };
-        let hide = Value::List(PRIVATE.iter().map(|b| json::text(b)).collect());
-        let mut with = json::object().with("settle", json::num(0)).with("hide", hide);
+        let mut with = json::object().with("settle", json::num(0)).with("hide", hidden());
         if let Some((x, y, w, h)) = part {
             if w > 8.0 && h > 8.0 {
                 with = with.with("part", Value::List(vec![Value::Num(x), Value::Num(y), Value::Num(w), Value::Num(h)]));
@@ -1003,7 +1082,8 @@ impl Engine {
         self.doing = Doing::Nothing;
         self.waiting = false;
         self.yes = None;
-        self.quick = None;
+        self.ahead = false;
+        self.quick.clear();
         if self.active {
             self.active = false;
             self.owed += 1;
@@ -1068,15 +1148,16 @@ impl Engine {
             Said::Ready => {
                 self.up = true;
                 self.deaths = 0;
-                self.tell("ready", json::object().text("model", prompt::MODEL));
+                self.tell("ready", json::object().text("model", prompt::MODEL).with("hide", hidden()));
                 if self.waiting {
                     self.see(See::Ask, 0, 0);
                 }
             }
             Said::Answer(line) => self.out.push(Out::Line(line)),
-            // With closing words that the person can read already, there is nothing left to say.
-            Said::Drew { request } => {
-                let over = !stale && !self.promise.is_empty();
+            // With closing words that the person can read already, and that are true, there is
+            // nothing left to say.
+            Said::Ran { request } => {
+                let over = !stale && self.over && !self.promise.is_empty();
                 self.out.push(Out::Line(wire::after(&request, over)));
             }
             Said::Call { reply, tool, name, input } => {
@@ -1090,9 +1171,11 @@ impl Engine {
             _ if stale => {}
             Said::Begins { reads } => {
                 self.reads = reads;
+                self.written = false;
                 self.said.clear();
                 self.voiced = 0;
             }
+            Said::Written => self.written = true,
             Said::Text(more) => {
                 self.said.push_str(&more);
                 let said = self.said.clone();
@@ -1232,15 +1315,9 @@ impl Engine {
     }
 }
 
-fn target<'a>(screen: &'a Screen, id: Option<u64>, at: Option<(f64, f64)>) -> Option<&'a Thing> {
-    match (id, at) {
-        (Some(id), _) => screen.find(id),
-        (None, Some((x, y))) => {
-            let (x, y) = screen.point(x, y);
-            screen.under(x, y)
-        }
-        _ => None,
-    }
+/// The apps that no picture shows.
+fn hidden() -> Value {
+    Value::List(PRIVATE.iter().map(|b| json::text(b)).collect())
 }
 
 /// A place on the screen, and the control that is there if the list named one.
@@ -1304,7 +1381,10 @@ fn label(step: &Step, name: &str) -> String {
         Verb::Drag => on("Drag"),
         Verb::Type => format!("Type “{}”", words::clip(&step.text, 28)),
         Verb::Key => match Keys::read(&step.text) {
-            Some(k) => format!("Press {}", k.show()),
+            Some(k) => match step::sound(&k.key) {
+                Some(does) => String::from(does),
+                None => format!("Press {}", k.show()),
+            },
             None => String::from("Press a key"),
         },
         Verb::Scroll => String::from(if step.amount < 0.0 { "Scroll up" } else { "Scroll down" }),

@@ -31,6 +31,11 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
         "upar scroll karo" | "scroll karo upar" | "upar karo" => return Some(scroll(-12.0)),
         _ => {}
     }
+    if let Some((key, times)) = sound(plain) {
+        let mut s = Step::new(Verb::Key, key);
+        s.amount = times;
+        return Some(s);
+    }
     // In Hindi the verb comes last.
     for verb in [" kholo", " khol do", " khol", " open karo", " open kar do", " open kar", " chalu karo", " chala do"].iter() {
         if let Some(what) = plain.strip_suffix(*verb) {
@@ -43,6 +48,77 @@ pub fn read(ask: &str, apps: &[String]) -> Option<Step> {
         }
     }
     search(plain)
+}
+
+/// Words between two requests in one sentence. The longer ones come first.
+const JOINTS: &[&str] = &[" and then ", ", then ", " then ", ", and ", " and ", " aur phir ", " aur "];
+
+/// All steps of `ask`, when each part of it is one of these: "open Safari and go to velofy.co".
+pub fn steps(ask: &str, apps: &[String]) -> Vec<Step> {
+    if let Some(step) = read(ask, apps) {
+        return vec![step];
+    }
+    let mut out = Vec::new();
+    let lower = bare(ask);
+    let mut rest = Some(lower.as_str());
+    while let Some(all) = rest {
+        let (part, more) = parted(all);
+        match read(part, apps) {
+            Some(step) => out.push(step),
+            None => return Vec::new(),
+        }
+        rest = more;
+    }
+    out
+}
+
+/// The app that `ask` wants open before all else: "open Notes and write milk".
+pub fn first(ask: &str, apps: &[String]) -> Option<Step> {
+    let lower = bare(ask);
+    let (part, more) = parted(&lower);
+    more?;
+    read(part, apps).filter(|s| s.verb == Verb::OpenApp)
+}
+
+/// The first part of a sentence, and what comes after it.
+fn parted(all: &str) -> (&str, Option<&str>) {
+    let mut found: Option<(&str, &str)> = None;
+    for joint in JOINTS.iter() {
+        if let Some((part, more)) = all.split_once(*joint) {
+            if found.map_or(true, |(f, _)| part.len() < f.len()) {
+                found = Some((part, more));
+            }
+        }
+    }
+    match found {
+        Some((part, more)) => (part.trim(), Some(more.trim())),
+        None => (all, None),
+    }
+}
+
+/// Whether a step on the screen changes nothing that somebody made, so that it may run after a
+/// very short silence.
+pub fn is_harmless(step: &Step) -> bool {
+    step.verb == Verb::Key && matches!(step.text.as_str(), "cmd+c" | "cmd+a" | "cmd+t" | "ctrl+tab" | "ctrl+shift+tab" | "cmd+n" | "cmd+[" | "cmd+]" | "cmd+shift+t" | "cmd+plus" | "cmd+minus")
+}
+
+/// The key for a request about the sound, and how often to press it. "Mute" alone is not one of
+/// them, because in a call it means the microphone.
+fn sound(plain: &str) -> Option<(&'static str, f64)> {
+    Some(match plain {
+        "volume up" | "louder" | "make it louder" | "turn up the volume" | "turn the volume up" | "increase the volume" | "awaaz badhao" | "awaaz badha do" | "volume badhao" | "volume badha do" => ("volume_up", 3.0),
+        "volume down" | "quieter" | "make it quieter" | "turn down the volume" | "turn the volume down" | "lower the volume" | "decrease the volume" | "awaaz kam karo" | "awaaz kam kar do" | "volume kam karo"
+        | "volume kam kar do" => ("volume_down", 3.0),
+        "a bit louder" | "a little louder" => ("volume_up", 1.0),
+        "a bit quieter" | "a little quieter" => ("volume_down", 1.0),
+        "mute the sound" | "mute the volume" | "mute my mac" | "mute the mac" | "mute my computer" | "turn off the sound" | "turn the sound off" | "awaaz band karo" | "awaaz band kar do" => ("mute", 1.0),
+        "unmute the sound" | "unmute the volume" | "unmute my mac" | "unmute the mac" | "unmute my computer" | "turn on the sound" | "turn the sound on" | "awaaz chalu karo" | "awaaz chalu kar do" => ("unmute", 1.0),
+        "pause music" | "pause the music" | "pause the song" | "stop the music" | "music band karo" | "gaana band karo" | "gana band karo" => ("pause", 1.0),
+        "play music" | "play some music" | "play the music" | "resume the music" | "resume the song" | "music chalao" | "gaana chalao" | "gana chalao" => ("play", 1.0),
+        "next song" | "next track" | "skip this song" | "skip the song" | "play the next song" | "agla gaana" | "agla gana" => ("next_track", 1.0),
+        "previous song" | "previous track" | "play the previous song" | "pichla gaana" | "pichla gana" => ("previous_track", 1.0),
+        _ => return None,
+    })
 }
 
 /// Sites that people open by their name.
@@ -272,7 +348,7 @@ fn only<'a>(name: &str, roles: &[&str], screen: &'a Screen) -> Option<&'a Thing>
 }
 
 /// "Log in", "Login" and "Log In…" are the same name.
-fn letters(name: &str) -> String {
+pub fn letters(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
         if c.is_alphanumeric() {
@@ -308,6 +384,10 @@ fn spoken(what: &str) -> Option<String> {
         keys.push_str(if word == "spacebar" { "space" } else { word });
     }
     let k = Keys::read(&keys)?;
+    // "Press mute" may mean the microphone of a call.
+    if step::sound(&k.key).is_some() {
+        return None;
+    }
     // A letter alone is rather the name of something.
     if k.key.chars().count() == 1 && !(k.cmd || k.ctrl || k.opt) { None } else { Some(keys) }
 }
@@ -346,7 +426,7 @@ fn keys(plain: &str, bundle: &str) -> Option<&'static str> {
 }
 
 /// "chrome" is Google Chrome, and "word" is Microsoft Word.
-fn same_app(app: &str, what: &str) -> bool {
+pub fn same_app(app: &str, what: &str) -> bool {
     if app == what {
         return true;
     }

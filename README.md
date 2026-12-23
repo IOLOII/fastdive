@@ -113,9 +113,16 @@ The line comes from [Chert](https://chert.dev/), a separate paid service with a 
   <img alt="Claude Code, the default" src="https://img.shields.io/badge/Claude_Code-the_default-D97757?logo=claude&logoColor=white">
   <img alt="Claude API, with your key" src="https://img.shields.io/badge/Claude_API-your_key-D97757?logo=claude&logoColor=white">
   <img alt="Google Gemini, with your key" src="https://img.shields.io/badge/Google_Gemini-your_key-4285F4?logo=googlegemini&logoColor=white">
+  <img alt="OpenAI, with your key" src="https://img.shields.io/badge/OpenAI-your_key-18181A">
 </p>
 
-Change it in the menu, under **Thinks With**. Claude Code counts toward your Claude plan. For the other two, paste a key in the setup window. It's kept in your login keychain, goes only to its own provider, and **Remove Key** deletes it. You pay the provider for what you use.
+Change it in the menu, under **Thinks With**. Claude Code counts toward your Claude plan. For the others, paste a key in the setup window. Fastdive sees whose key it is and connects to that one. It's kept in your login keychain, goes only to its own provider, and **Remove Key** deletes it. You pay the provider for what you use.
+
+## Choose its voice
+
+Fastdive speaks with the best voice on your Mac, for free. A new Mac has only basic ones. To download a better one, open System Settings, go to Accessibility, then Read & Speak, click the info button next to **System voice** and take one marked Premium or Enhanced. Siri's voices aren't open to other apps.
+
+For a more natural voice, open **Setup**, click **Choose** next to **Speaks with**, take OpenAI, Google or ElevenLabs and paste a key. If Fastdive already thinks with your OpenAI or Google key, it uses that one. You pay the company for what you use. When its voice doesn't come within about a second, the Mac's own voice steps in.
 
 ## The menu
 
@@ -142,7 +149,8 @@ The first line of the menu says what state Fastdive is in.
 | "Claude Code is signed out" | Run `claude auth login` in Terminal. |
 | It answers, but you hear nothing | Turn up the sound, and check **Speak Its Answers**. |
 | It doesn't answer your line | Open **Phone Line…** in the menu. It says what's wrong. Check that the Mac is unlocked. |
-| Its voice sounds flat | Download a better one in System Settings, under Accessibility. Fastdive takes the best one it finds. |
+| Its voice sounds flat | [Choose another one](#choose-its-voice). |
+| Another voice than the one you chose speaks | Open **Setup**. It says what's wrong under **Speaks with**. |
 
 Still stuck? [Open an issue](https://github.com/velofy/fastdive/issues) and say what the first line of the menu shows.
 
@@ -158,6 +166,7 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 - **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. It can be wrong about which those are, and **Only When I Say "Fastdive"** makes it strict.
 - **Your screen** goes to what you chose to think with, when you ask and after each step: a picture, and the names of the controls in the front window. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
+- **What it says** becomes sound on the Mac itself. If you choose a voice from OpenAI, Google or ElevenLabs, the words that Fastdive says aloud go to that company, with your own key. With a free Google key, Google may use them, and people there may read them.
 - **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. Your words are still recognized on the Mac.
 - **The ear closes** while the screen is locked or asleep. macOS shows its orange dot for as long as it's open.
 - **Velofy gets nothing.** Fastdive writes no pictures, words or history to disk (with a phone line, only the IDs of the texts it has read), and Claude Code runs with its session files off.
@@ -169,7 +178,7 @@ You need macOS 26, the Command Line Tools and Rust.
 ```sh
 scripts/build-app.sh          # dist/Fastdive.app and dist/Fastdive-mac.dmg
 cd core && cargo test         # the engine's checks: whole requests, played from both sides
-swift test                    # the sessions with a key, against a provider that is only played
+swift test                    # the sessions and voices with a key, against a provider that is only played
 tools/rattle.sh prove         # the engine, compiled and proved by Rattle in a container
 ```
 
@@ -182,4 +191,4 @@ tools/rattle.sh prove         # the engine, compiled and proved by Rattle in a c
   </picture></a>
 </p>
 
-<p align="center">Made by <a href="https://velofy.co/">Velofy</a>. Apache License 2.0.<br>Not affiliated with Anthropic, Google, OpenAI or Apple. Their names and logos belong to them.</p>
+<p align="center">Made by <a href="https://velofy.co/">Velofy</a>. Apache License 2.0.<br>Not affiliated with Anthropic, Google, OpenAI, ElevenLabs or Apple. Their names and logos belong to them.</p>

@@ -4,6 +4,7 @@
 //   fastdive-probe claude          whether Claude Code is found and signed in
 //   fastdive-probe ask "words"     one whole request on this Mac: it moves the pointer
 //   fastdive-probe show "words"    the same in the mode that only points
+//   fastdive-probe speed "words"   times requests to Claude Code on a Mac that is only played
 //   fastdive-probe icons <folder>  the app icon and the menu bar glyph
 //   fastdive-probe window          a window to try things on, which prints what happens in it
 import AppKit
@@ -206,6 +207,7 @@ enum Icons {
 
 let words = Array(CommandLine.arguments.dropFirst())
 let probe = MainActor.assumeIsolated { Probe() }
+var speed: Speed?
 switch words.first {
 case "claude":
     print(ClaudeCode.check())
@@ -226,12 +228,22 @@ case "eyes":
             let nodes = sight.fields["nodes"] as? [[String: Any]] ?? []
             print("\(sight.fields["app"] ?? ""): \(nodes.count) nodes, picture \(sight.picture?.count ?? 0) bytes, \(Int(Date().timeIntervalSince(start) * 1000)) ms")
         }
+        // The app looks while the person falls silent, and asks for it when the words are sure.
+        probe.eyes.glance(app: Eyes.front, hide: [])
+        try? await Task.sleep(for: .milliseconds(100))
+        let start = Date()
+        _ = await probe.eyes.see(app: Eyes.front)
+        print("after a glance: \(Int(Date().timeIntervalSince(start) * 1000)) ms")
         exit(0)
     }
 case "ask" where words.count > 1, "show" where words.count > 1:
     MainActor.assumeIsolated { probe.ask(words[1], show: words[0] == "show") }
+case "speed" where words.count > 1:
+    guard let path = ClaudeCode.check().means else { exit(1) }
+    speed = MainActor.assumeIsolated { Speed(path: path, asks: Array(words.dropFirst())) }
+    MainActor.assumeIsolated { speed!.start() }
 default:
-    print("fastdive-probe eyes | claude | icons <folder> | window | ask \"words\" | show \"words\"")
+    print("fastdive-probe eyes | claude | icons <folder> | window | ask \"words\" | show \"words\" | speed \"words\"...")
     exit(2)
 }
 NSApplication.shared.setActivationPolicy(.prohibited)

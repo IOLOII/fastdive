@@ -11,6 +11,8 @@ pub enum Said {
     Ready,
     /// A new message begins. The number is how much of the session Claude reads for it.
     Begins { reads: u64 },
+    /// The message is complete, with all of its calls.
+    Written,
     /// A piece of text for the person.
     Text(String),
     /// Claude starts to write a tool call.
@@ -21,8 +23,8 @@ pub enum Said {
     Call { reply: Reply, tool: String, name: String, input: Value },
     /// Another MCP message, with the answer it gets.
     Answer(String),
-    /// Claude Code has the result of a scribble, and asks whether Claude goes on.
-    Drew { request: String },
+    /// Claude Code has the result of a tool that did something, and asks whether Claude goes on.
+    Ran { request: String },
     /// The turn is over.
     Ends { ok: bool, text: String },
     Nothing,
@@ -66,6 +68,7 @@ fn event(e: &Value) -> Said {
             let part = |name: &str| u.get(name).uint().unwrap_or(0);
             Said::Begins { reads: part("input_tokens") + part("cache_read_input_tokens") + part("cache_creation_input_tokens") }
         }
+        "message_stop" => Said::Written,
         "content_block_start" => {
             let b = e.get("content_block");
             if b.get("type").str() == "tool_use" {
@@ -90,7 +93,7 @@ fn request(v: &Value) -> Said {
     let id = v.get("request_id").str();
     let r = v.get("request");
     if r.get("subtype").str() == "hook_callback" {
-        return Said::Drew { request: String::from(id) };
+        return Said::Ran { request: String::from(id) };
     }
     if r.get("subtype").str() != "mcp_message" {
         return Said::Answer(refusal(id, "Fastdive does not do this"));
@@ -157,9 +160,9 @@ fn control(id: &str, request: Object) -> String {
     json::write(&json::object().text("type", "control_request").text("request_id", id).with("request", request.end()).end())
 }
 
-/// Opens the session. Claude Code will ask what to do after each scribble.
+/// Opens the session. Claude Code will ask what to do after each call that did something.
 pub fn start() -> String {
-    let after = json::object().text("matcher", "mcp__mac__scribble").with("hookCallbackIds", Value::List(vec![json::text("drew")])).end();
+    let after = json::object().text("matcher", "mcp__mac__act|mcp__mac__scribble").with("hookCallbackIds", Value::List(vec![json::text("ran")])).end();
     let hooks = json::object().with("PostToolUse", Value::List(vec![after])).end();
     control(START, json::object().text("subtype", "initialize").with("hooks", hooks))
 }
@@ -168,7 +171,7 @@ pub fn interrupt(turn: u64) -> String {
     control(&format!("stop{}", turn), json::object().text("subtype", "interrupt"))
 }
 
-/// Lets Claude go on after a scribble, or ends its turn there.
+/// Lets Claude go on after a call, or ends its turn there.
 pub fn after(request: &str, over: bool) -> String {
     let what = if over { json::object().with("continue", Value::Bool(false)).text("stopReason", "done") } else { json::object() };
     json::write(&json::object()

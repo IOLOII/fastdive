@@ -29,8 +29,13 @@ final class Voice {
     static let short = 0.45
     /// For words that need no thought and can do no harm, like "open Safari".
     static let shorter = 0.28
+    /// After this many seconds of silence the words are read once more, and after `breath`
+    /// seconds they may be all of them.
+    private static let hush = 0.08, breath = 0.15
     /// Somebody begins to speak.
     @ObservationIgnored var onStart: (() -> Void)?
+    /// It gets quiet, for a moment or for good. Only while `eager`.
+    @ObservationIgnored var onHush: (() -> Void)?
     /// All words so far. The last ones can still change.
     @ObservationIgnored var onWords: ((String) -> Void)?
     /// The certain words at a short silence, which may be the end already. Only while `eager`.
@@ -239,11 +244,12 @@ final class Voice {
         if !invited { onStart?() }
         Task {
             while now === u {
-                try? await Task.sleep(for: .milliseconds(30))
+                try? await Task.sleep(for: .milliseconds(15))
                 guard now === u, !held else { continue }
                 if u.over(after: pause) {
                     finish()
-                } else if eager, u.pauses() {
+                } else if eager, u.pauses(for: Self.hush) {
+                    onHush?()
                     readAgain(u)
                 }
             }
@@ -261,6 +267,9 @@ final class Voice {
                 feed.finish()
                 let copy = Utterance(Self.transcriber(language), all, names: names, patience: nil)
                 await copy.settle()
+                // There are shorter silences in the middle of a word.
+                let left = Self.breath - Date().timeIntervalSince(sounded)
+                if left > 0 { try? await Task.sleep(for: .seconds(left)) }
                 guard now === u, u.agrees(on: copy.text) else { return }
                 onPause?(copy.text)
             }
@@ -340,8 +349,8 @@ private final class Utterance {
     }
 
     /// Whether a short silence begins, once for each.
-    func pauses() -> Bool {
-        guard spoke, pause?.after != sounded, Date().timeIntervalSince(sounded) > 0.15 else { return false }
+    func pauses(for hush: Double) -> Bool {
+        guard spoke, pause?.after != sounded, Date().timeIntervalSince(sounded) > hush else { return false }
         pause = (sounded, nil)
         return true
     }

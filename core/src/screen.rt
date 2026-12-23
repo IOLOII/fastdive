@@ -1,12 +1,16 @@
 //! What is on the screen: the front window's controls, named and numbered for Claude.
 use crate::json::Value;
 use crate::kernel;
+use crate::quick;
+use crate::step::{Keys, Step, Verb};
 use crate::words;
 
 /// Most controls and most pieces of text in one list. A longer list is slower to read than
 /// the picture that comes with it.
 const CONTROLS: usize = 170;
 const TEXTS: usize = 50;
+/// Most letters of a value.
+const VALUE: usize = 60;
 
 /// Apps whose windows are never read and never sent.
 pub const PRIVATE: &[&str] = &[
@@ -116,7 +120,7 @@ impl Screen {
             id: v.get("i").uint().unwrap_or(0),
             role,
             name,
-            value: if secret { String::new() } else { words::clip(v.get("v").str(), 60) },
+            value: if secret { String::new() } else { words::clip(v.get("v").str(), VALUE) },
             x,
             y,
             w,
@@ -177,6 +181,55 @@ impl Screen {
         let right = smaller(t.x + t.w, self.w);
         let bottom = smaller(t.y + t.h, self.h);
         self.inside((left + right) / 2.0, (top + bottom) / 2.0)
+    }
+
+    /// The control that a step goes to: by its number, or by its place in the picture.
+    pub fn target(&self, id: Option<u64>, at: Option<(f64, f64)>) -> Option<&Thing> {
+        match (id, at) {
+            (Some(id), _) => self.find(id),
+            (None, Some((x, y))) => {
+                let (x, y) = self.point(x, y);
+                self.under(x, y)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a later screen can show by itself that `step` has worked. See `proves`.
+    pub fn can_prove(&self, step: &Step) -> bool {
+        match step.verb {
+            Verb::Wait | Verb::Type | Verb::Choose | Verb::OpenApp => true,
+            Verb::Key => goes_on(step),
+            Verb::Click => self.target(step.id, step.at).is_some_and(|t| t.role == "checkbox"),
+            _ => false,
+        }
+    }
+
+    /// Whether this screen shows by itself that `step` has worked, so that nobody needs to look
+    /// again. `before` is the screen that the step was planned on. When in doubt, it does not.
+    pub fn proves(&self, step: &Step, before: &Screen) -> bool {
+        if self.busy {
+            return false;
+        }
+        let was = |t: &Thing| match before.find(t.id) {
+            Some(b) => b.value.clone(),
+            None => String::new(),
+        };
+        // An empty field, or one that was cleared first, holds exactly what was typed.
+        let holds = |t: &Thing| {
+            let typed = words::clip(&step.text, VALUE);
+            t.role == "field" && !t.secret && !typed.is_empty() && was(t) != t.value && (t.value == typed || (!step.replace && t.value.ends_with(&typed)))
+        };
+        match step.verb {
+            Verb::Wait => true,
+            Verb::Key => goes_on(step),
+            Verb::Type if step.has_place() => self.target(step.id, step.at).is_some_and(holds),
+            Verb::Type => self.things.iter().any(holds),
+            Verb::Choose => self.target(step.id, step.at).is_some_and(|t| t.role == "pop-up" && was(t) != t.value && quick::letters(&t.value) == quick::letters(&step.text)),
+            Verb::Click => self.target(step.id, step.at).is_some_and(|t| t.role == "checkbox" && !was(t).is_empty() && was(t) != t.value),
+            Verb::OpenApp => quick::same_app(&self.app.to_lowercase(), &step.text.to_lowercase()),
+            _ => false,
+        }
     }
 
     /// The list that Claude reads. Places are in pixels of the picture.
@@ -282,4 +335,9 @@ pub fn role(role: &str, sub: &str) -> Option<&'static str> {
         ("AXDockItem", _) => "dock",
         _ => return None,
     })
+}
+
+/// Tab only goes to the next field, and what is typed there has its own proof.
+fn goes_on(step: &Step) -> bool {
+    Keys::read(&step.text).is_some_and(|k| k.key == "tab" && !(k.cmd || k.ctrl || k.opt))
 }

@@ -13,6 +13,7 @@ let package = Package(
         .executableTarget(name: "Fastdive", dependencies: ["FastdiveKit"]),
         .executableTarget(name: "fastdive-probe", dependencies: ["CFastdive", "FastdiveKit"]),
         .testTarget(name: "FastdiveKitTests", dependencies: ["FastdiveKit"]),
+        .testTarget(name: "FastdiveTests", dependencies: ["Fastdive"]),
     ],
     swiftLanguageModes: [.v5]
 )

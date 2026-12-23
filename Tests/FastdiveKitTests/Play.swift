@@ -5,13 +5,14 @@ let secret = "test-key-1234567890"
 
 /// Answers in the form of each provider, as its documentation shows them.
 enum Side: String, CaseIterable, CustomStringConvertible {
-    case claude, gemini
+    case claude, gemini, openai
     var description: String { rawValue }
 
     @MainActor func provider(_ url: URL) -> Provider {
         switch self {
         case .claude: var p = Anthropic(); p.host = url; return p
         case .gemini: var p = Google(); p.host = url; return p
+        case .openai: var p = OpenAI(); p.host = url; return p
         }
     }
 
@@ -36,6 +37,11 @@ enum Side: String, CaseIterable, CustomStringConvertible {
             #"{"index":0,"step":{"signature":"","type":"thought"},"event_type":"step.start"}"#,
             #"{"index":0,"delta":{"signature":"EqQB+/==","type":"thought_signature"},"event_type":"step.delta"}"#,
             #"{"index":0,"event_type":"step.stop"}"#))]
+        case .openai: [.send(sse(
+            #"{"type":"response.created","response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-6.1-terra","output":[],"store":false},"sequence_number":0}"#,
+            #"{"type":"response.in_progress","response":{"id":"resp_1","object":"response","status":"in_progress","output":[]},"sequence_number":1}"#,
+            #"{"type":"response.output_item.added","output_index":0,"item":{"id":"rs_1","type":"reasoning","encrypted_content":"half","summary":[]},"sequence_number":2}"#,
+            #"{"type":"response.output_item.done","output_index":0,"item":{"id":"rs_1","type":"reasoning","encrypted_content":"EqQB+/==","summary":[]},"sequence_number":3}"#))]
         }
     }
 
@@ -52,15 +58,25 @@ enum Side: String, CaseIterable, CustomStringConvertible {
             #"{"index":\#(i),"delta":{"text":\#(halves[0]),"type":"text"},"event_type":"step.delta"}"#,
             #"{"index":\#(i),"delta":{"text":\#(halves[1]),"type":"text"},"event_type":"step.delta"}"#,
             #"{"index":\#(i),"event_type":"step.stop"}"#))]
+        case .openai:
+            let whole = String(decoding: JSON.text(text).data, as: UTF8.self)
+            return [.send(sse(
+                #"{"type":"response.output_item.added","output_index":\#(i),"item":{"id":"msg_\#(i)","type":"message","status":"in_progress","content":[],"role":"assistant"},"sequence_number":4}"#,
+                #"{"type":"response.content_part.added","item_id":"msg_\#(i)","output_index":\#(i),"content_index":0,"part":{"type":"output_text","annotations":[],"logprobs":[],"text":""},"sequence_number":5}"#,
+                #"{"type":"response.output_text.delta","item_id":"msg_\#(i)","output_index":\#(i),"content_index":0,"delta":\#(halves[0]),"logprobs":[],"obfuscation":"x7","sequence_number":6}"#,
+                #"{"type":"response.output_text.delta","item_id":"msg_\#(i)","output_index":\#(i),"content_index":0,"delta":\#(halves[1]),"logprobs":[],"obfuscation":"","sequence_number":7}"#,
+                #"{"type":"response.output_text.done","item_id":"msg_\#(i)","output_index":\#(i),"content_index":0,"text":\#(whole),"logprobs":[],"sequence_number":8}"#,
+                #"{"type":"response.output_item.done","output_index":\#(i),"item":{"id":"msg_\#(i)","type":"message","status":"completed","content":[{"type":"output_text","annotations":[],"logprobs":[],"text":\#(whole)}],"phase":"final_answer","role":"assistant"},"sequence_number":9}"#))]
         }
     }
 
-    func call(_ name: String, _ input: String, at i: Int) -> [Mock.Step] { opens(name, at: i) + grows(input, at: i) + closes(at: i) }
+    func call(_ name: String, _ input: String, at i: Int) -> [Mock.Step] { opens(name, at: i) + grows(input, at: i) + closes(name, input, at: i) }
 
     func opens(_ name: String, at i: Int) -> [Mock.Step] {
         switch self {
         case .claude: [.send(sse(#"{"type":"content_block_start","index":\#(i),"content_block":{"type":"tool_use","id":"toolu_\#(i)","name":"\#(name)","input":{}}}"#))]
         case .gemini: [.send(sse(#"{"index":\#(i),"step":{"id":"toolu_\#(i)","signature":"c2ln","type":"function_call","name":"\#(name)","arguments":{}},"event_type":"step.start"}"#))]
+        case .openai: [.send(sse(#"{"type":"response.output_item.added","output_index":\#(i),"item":{"id":"fc_\#(i)","type":"function_call","status":"in_progress","arguments":"","call_id":"toolu_\#(i)","name":"\#(name)"},"sequence_number":10}"#))]
         }
     }
 
@@ -71,12 +87,20 @@ enum Side: String, CaseIterable, CustomStringConvertible {
             return switch self {
             case .claude: .send(sse(#"{"type":"content_block_delta","index":\#(i),"delta":{"type":"input_json_delta","partial_json":\#(piece)}}"#))
             case .gemini: .send(sse(#"{"index":\#(i),"delta":{"arguments":\#(piece),"type":"arguments_delta"},"event_type":"step.delta"}"#))
+            case .openai: .send(sse(#"{"type":"response.function_call_arguments.delta","item_id":"fc_\#(i)","output_index":\#(i),"delta":\#(piece),"obfuscation":"q","sequence_number":11}"#))
             }
         }
     }
 
-    func closes(at i: Int) -> [Mock.Step] {
-        [.send(sse(self == .claude ? #"{"type":"content_block_stop","index":\#(i)}"# : #"{"index":\#(i),"event_type":"step.stop"}"#))]
+    func closes(_ name: String, _ input: String, at i: Int) -> [Mock.Step] {
+        let whole = String(decoding: JSON.text(input).data, as: UTF8.self)
+        return switch self {
+        case .claude: [.send(sse(#"{"type":"content_block_stop","index":\#(i)}"#))]
+        case .gemini: [.send(sse(#"{"index":\#(i),"event_type":"step.stop"}"#))]
+        case .openai: [.send(sse(
+            #"{"type":"response.function_call_arguments.done","item_id":"fc_\#(i)","output_index":\#(i),"arguments":\#(whole),"sequence_number":12}"#,
+            #"{"type":"response.output_item.done","output_index":\#(i),"item":{"id":"fc_\#(i)","type":"function_call","status":"completed","arguments":\#(whole),"call_id":"toolu_\#(i)","name":"\#(name)"},"sequence_number":13}"#))]
+        }
     }
 
     var ends: Mock.Step { ends("tool_use") }
@@ -86,24 +110,38 @@ enum Side: String, CaseIterable, CustomStringConvertible {
         case .claude: .send(sse(#"{"type":"message_delta","delta":{"stop_reason":"\#(why)","stop_sequence":null},"usage":{"output_tokens":15}}"#, #"{"type":"message_stop"}"#))
         case .gemini: .send(sse(
             #"{"interaction":{"id":"","status":"requires_action","usage":{"total_input_tokens":11},"object":"interaction"},"event_type":"interaction.completed"}"#) + "event: done\r\ndata: [DONE]\r\n\r\n")
+        case .openai: .send(sse(#"{"type":"response.completed","response":{"id":"resp_1","object":"response","status":"completed","error":null,"incomplete_details":null,"output":[],"usage":{"input_tokens":11,"output_tokens":5}},"sequence_number":14}"#))
         }
     }
 
     /// An error in the middle of a stream.
     func breaks(_ code: String) -> Mock.Step {
-        .send(sse(self == .claude ? #"{"type":"error","error":{"type":"\#(code)","message":"secret detail"}}"# : #"{"event_type":"error","error":{"code":"\#(code)","message":"secret detail"}}"#))
+        switch self {
+        case .claude: .send(sse(#"{"type":"error","error":{"type":"\#(code)","message":"secret detail"}}"#))
+        case .gemini: .send(sse(#"{"event_type":"error","error":{"code":"\#(code)","message":"secret detail"}}"#))
+        case .openai: .send(sse(#"{"type":"error","code":"\#(code)","message":"secret detail","param":null,"sequence_number":15}"#))
+        }
     }
 
-    private func sse(_ events: String...) -> String { events.map { "event: x\r\ndata: \($0)\r\n\r\n" }.joined() }
+    func sse(_ events: String...) -> String { events.map { "event: x\r\ndata: \($0)\r\n\r\n" }.joined() }
 
-    // What the requests hold, in one form for both.
+    // What the requests hold, in one form for all.
 
     /// The conversation of a request, without the marks for the cache.
     func said(_ request: Mock.Request) -> [String] {
         let all = self == .claude ? request.body["messages"].items.flatMap { m in m["content"].items.map { (m["role"].string, $0) } } : request.body["input"].items.map { ("", $0) }
         return all.map { role, block in
             role + String(decoding: block.data, as: UTF8.self).replacingOccurrences(of: #","cache_control":{"type":"ephemeral"}"#, with: "")
+                .replacingOccurrences(of: Self.mark, with: "")
         }
+    }
+
+    /// The mark for the cache of OpenAI.
+    static let mark = #","prompt_cache_breakpoint":{"mode":"explicit"}"#
+
+    /// How a request writes a part of a call's arguments. OpenAI has them as a string.
+    func written(_ input: String) -> String {
+        self == .openai ? String(String(decoding: JSON.text(input).data, as: UTF8.self).dropFirst().dropLast()) : input
     }
 }
 
