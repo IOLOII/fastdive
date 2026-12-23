@@ -2,8 +2,9 @@
 //! words the microphone caught.
 use crate::{name, quick};
 
-/// A first clause shorter than this is not worth a breath of its own, in bytes.
-const CLAUSE: usize = 14;
+/// A first clause shorter than this is not worth a breath of its own, in bytes. A voice ends each
+/// piece as if the sentence were over, and the rest of a short one is written in no time.
+const CLAUSE: usize = 40;
 
 /// The end of the first piece of `text` that can be said already, while the rest is still being
 /// written. That is a whole sentence. The very first piece may be a clause, so that the voice

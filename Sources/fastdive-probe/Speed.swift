@@ -126,6 +126,8 @@ final class Speed {
     private var marks: [(String, Int)] = []
     private var pointer = CGPoint(x: 700, y: 700)
     private var tokens = ""
+    /// What it says aloud, piece by piece.
+    private var aloud: [String] = []
 
     init(path: String, asks: [String]) {
         session = ClaudeSession(path: path)
@@ -156,7 +158,7 @@ final class Speed {
         }
         let words = asks.removeFirst()
         mac.clear()
-        (marks, tokens, began) = ([], "", Date())
+        (marks, tokens, aloud, began) = ([], "", [], Date())
         engine.event("ask", ["text": words, "show": false])
     }
 
@@ -206,10 +208,12 @@ final class Speed {
             mark("asks")
             engine.event("answer", ["n": n, "yes": false])
         case "say" where !marks.contains { $0.0 == "said" }: mark("said")
-        case "speak" where !marks.contains { $0.0 == "spoken" }: mark("spoken")
+        case "speak":
+            mark("spoken")
+            aloud.append(c.text ?? "")
         case "done":
             mark("done")
-            print("\(marks.map { "\($0.0)=\($0.1)" }.joined(separator: " ")) | out \(tokens) | \(mac.state) | \(c.text ?? "")")
+            print("\(marks.map { "\($0.0)=\($0.1)" }.joined(separator: " ")) | out \(tokens) | \(mac.state) | \(c.text ?? "") | says: \(aloud.joined(separator: " / "))")
             fflush(stdout)
             after(1) { [unowned self] in next() }
         case "offline", "signin":

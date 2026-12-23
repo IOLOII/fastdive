@@ -34,10 +34,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         phone.open()
         if !(Rights.hands && Rights.eyes && Voice.allowed) {
             showSetup()
-        } else if !startedAtLogin {
-            dive.listen()
+            return
         }
+        fetch()
+        if !startedAtLogin { dive.listen() }
     }
+
+    /// Gets the natural voice if it is wanted and not here.
+    private func fetch() { if dive.aloud { Speaks.own.fetch() } }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
         dive.listen()
@@ -64,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let view = NSHostingController(rootView: SetupView(dive: dive, setup: setup) { [unowned self, unowned w] in
                 w.close()
                 NSApp.hide(nil)
+                fetch()
                 dive.listen()
             })
             // The window grows and shrinks with the field for a key.
@@ -191,7 +196,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func always() { dive.always.toggle() }
     @objc private func formal() { dive.formal.toggle() }
-    @objc private func aloud() { dive.aloud.toggle() }
+    @objc private func aloud() {
+        dive.aloud.toggle()
+        fetch()
+    }
     @objc private func ask() { dive.listen() }
     @objc private func stop() { dive.stop() }
     @objc private func forget() { dive.forget() }

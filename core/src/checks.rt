@@ -281,7 +281,9 @@ fn speech_starts_with_the_first_sentence() -> bool {
         None => String::new(),
     };
     cut("Sure. That is", true) == "Sure." && cut("Sure.", true) == "" && cut("It costs 3.50 at velofy.co, e.g. for", false) == ""
-        && cut("If one of them dies, it starts", true) == "If one of them dies," && cut("If one of them dies, it starts", false) == ""
+        && cut("If one of them dies, it starts", true) == ""
+        && cut("If one of them dies while you are far away, it starts", true) == "If one of them dies while you are far away,"
+        && cut("If one of them dies while you are far away, it starts", false) == ""
         && cut("Well, it", true) == "" && cut("“Stop!” he said", false) == "“Stop!”" && cut("यह ठीक है। अब", false) == "यह ठीक है।" && cut("Mr. Rao is here. He", false) == "Mr. Rao is here."
         && cut("1. Open it. 2.", false) == "1. Open it." && cut("Two things:\n- one", false) == "Two things:"
         && talk::aloud("- **Open** `my_file` 😀") == "Open my file"

@@ -2,15 +2,16 @@ import Foundation
 
 /// What Fastdive speaks with. The person chooses.
 public enum Tongue: String, CaseIterable, Sendable {
-    case mac, openai, google, elevenlabs
+    case natural, mac, openai, google, elevenlabs
 
     public static var chosen: Tongue {
-        get { UserDefaults.standard.string(forKey: "voice").flatMap(Tongue.init) ?? .mac }
+        get { UserDefaults.standard.string(forKey: "voice").flatMap(Tongue.init) ?? .natural }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "voice") }
     }
 
     public var name: String {
         switch self {
+        case .natural: "Natural"
         case .mac: "This Mac"
         case .openai: "OpenAI"
         case .google: "Google"
@@ -21,6 +22,7 @@ public enum Tongue: String, CaseIterable, Sendable {
     /// Where its words go, and what that costs.
     public var goes: String {
         switch self {
+        case .natural: "Free. An AI voice that runs on this Mac, so what Fastdive says stays here. It speaks English. Your Mac’s own voice says everything else."
         case .mac: "Free. What Fastdive says stays on this Mac."
         case .openai: "An AI voice. What Fastdive says goes to OpenAI, with your own key. You pay OpenAI for what you use. This voice can change a word now and then."
         case .google: "An AI voice. What Fastdive says goes to Google, with your own key. You pay Google for what you use. With a free key, Google may use it, and people there may read it."
@@ -31,18 +33,24 @@ public enum Tongue: String, CaseIterable, Sendable {
     /// Where one makes a key.
     public var page: URL? {
         switch self {
-        case .mac: nil
+        case .natural, .mac: nil
         case .openai: URL(string: "https://platform.openai.com/api-keys")
         case .google: URL(string: "https://aistudio.google.com/apikey")
         case .elevenlabs: URL(string: "https://elevenlabs.io/app/developers/api-keys")
         }
     }
 
+    public var needsKey: Bool { page != nil }
+
     // MARK: Voices
 
     /// The voices of a model as their identifier and name. The first one is the default.
     public var voices: [(id: String, name: String)] {
         switch self {
+        // Their files are in `Pack.phonon`. The words are from the catalogue of Gradium, who made them.
+        case .natural:
+            [("en_us_Harper", "Harper, friendly"), ("en_us_Hadley", "Hadley, calm and kind"), ("en_us_Everly", "Everly, soft and relaxed"), ("en_us_Miles", "Miles, lively"),
+             ("en_us_Easton", "Easton, crisp"), ("en_gb_Maeve", "Maeve, British, attentive"), ("en_gb_Imogen", "Imogen, British, warm"), ("en_gb_Hugh", "Hugh, British, soft")]
         case .mac: []
         // OpenAI recommends the first two.
         // https://developers.openai.com/api/docs/guides/realtime-conversations#voice-options
@@ -86,7 +94,7 @@ public enum Tongue: String, CaseIterable, Sendable {
     /// Fastdive to think with, under the names of `Brain`.
     private var entries: [String] {
         switch self {
-        case .mac: []
+        case .natural, .mac: []
         case .openai: [own, "openai"]
         case .google: [own, Brain.gemini.rawValue]
         case .elevenlabs: [own]
@@ -96,12 +104,14 @@ public enum Tongue: String, CaseIterable, Sendable {
     /// The entry that has a key, if there is one.
     public var entry: String? { entries.first(where: Keychain.own.has) }
 
-    /// The voice model with the person's key. Nil is the Mac's own voice, also when a key is missing.
+    /// The natural voice, or a voice model with the person's key. Nil is the Mac's own voice, also
+    /// when a key is missing.
     @MainActor
     public func speaker() async -> Speaker? {
+        if self == .natural { return PhononSpeaker(.own, voice: voice) }
         guard let entry, let key = await Task.detached(operation: { Keychain.own.read(entry) }).value else { return nil }
         switch self {
-        case .mac: return nil
+        case .natural, .mac: return nil
         case .openai: return OpenAISpeaker(key: key, voice: voice)
         case .google: return GoogleSpeaker(key: key, voice: voice)
         case .elevenlabs: return ElevenSpeaker(key: key, voice: voice)

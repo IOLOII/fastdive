@@ -6,10 +6,16 @@ import Observation
 public protocol Speaker: AnyObject {
     /// There may be something to say soon.
     func warm()
+    /// Whether it can say this now. If not, the Mac's own voice does. `first` opens an answer.
+    func takes(_ text: String, first: Bool) -> Bool
     /// Makes the sound of a sentence, 24000 samples a second, and hands over each piece as soon as
     /// it is there. `end` comes once and never before this returns, with what went wrong. After
     /// the closure that it returns was called, nothing more comes. `first` opens an answer.
     func speak(_ text: String, first: Bool, sound: @escaping ([Float]) -> Void, end: @escaping (Trouble?) -> Void) -> () -> Void
+}
+
+extension Speaker {
+    public func takes(_ text: String, first: Bool) -> Bool { true }
 }
 
 /// Gets the sound of an answer, sentence by sentence: from a voice model, and from the Mac's own
@@ -93,7 +99,7 @@ public final class Narrator {
         // often be made and paid for nothing, because people interrupt.
         while let next = waiting.first, able == nil || (lines.count < 2 && ahead(next.n) < 8) {
             waiting.removeFirst()
-            ask(able ?? mac, next.text, next.n)
+            ask(able.flatMap { $0.takes(next.text, first: next.n == 0) ? $0 : nil } ?? mac, next.text, next.n)
         }
         guard let n = lines.keys.min(), let line = lines[n], line.speaker !== mac else { return }
         let quiet = Date().timeIntervalSince(line.since)

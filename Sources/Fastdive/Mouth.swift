@@ -2,7 +2,7 @@ import AVFoundation
 import FastdiveKit
 import Observation
 
-/// Speaks Fastdive's answers, with the Mac's own voice or with a voice model.
+/// Speaks Fastdive's answers, with a voice model or with the Mac's own voice.
 ///
 /// It plays the sound itself. So it knows at every moment how loud it is, how far it has come
 /// and when it is really quiet, and `Echo` can tell it from the person.
@@ -56,6 +56,7 @@ final class Mouth {
     }
 
     func say(_ text: String) {
+        let text = text.aloud
         if !busy { throat.clear() }
         busy = true
         throat.open()

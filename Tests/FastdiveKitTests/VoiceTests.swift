@@ -218,7 +218,7 @@ struct VoiceTests {
     }
 
     @Test func everyVoiceModelHasADefaultVoiceAndSaysWhereWordsGo() {
-        for tongue in Tongue.allCases where tongue != .mac {
+        for tongue in Tongue.allCases where tongue.needsKey {
             #expect(!tongue.voices.isEmpty && Set(tongue.voices.map(\.id)).count == tongue.voices.count)
             #expect(tongue.goes.contains(tongue.name) && tongue.goes.contains("You pay") && tongue.page != nil)
         }
