@@ -31,6 +31,9 @@ final class Voice {
     @ObservationIgnored var onStart: (() -> Void)?
     /// All words so far. The last ones can still change.
     @ObservationIgnored var onWords: ((String) -> Void)?
+    /// The certain words at a short silence, which may be the end already. Only while `eager`.
+    @ObservationIgnored var onPause: ((String) -> Void)?
+    @ObservationIgnored var eager = false
     /// All words, once the person is quiet. They can be none.
     @ObservationIgnored var onEnd: ((String) -> Void)?
     @ObservationIgnored var onProblem: ((String) -> Void)?
@@ -180,6 +183,11 @@ final class Voice {
         now = nil
         (live, level) = (false, 0)
         ear?.end()
+        if let sure = u.sure {
+            u.drop()
+            onEnd?(sure)
+            return
+        }
         Task {
             await u.settle()
             if !u.dropped { onEnd?(u.text) }
@@ -214,7 +222,29 @@ final class Voice {
         Task {
             while now === u {
                 try? await Task.sleep(for: .milliseconds(30))
-                if now === u, !held, u.over(after: pause) { finish() }
+                guard now === u, !held else { continue }
+                if u.over(after: pause) {
+                    finish()
+                } else if eager, u.pauses() {
+                    readAgain(u)
+                }
+            }
+        }
+    }
+
+    /// The recognizer is quick with a recording. So in a short silence it reads all of the sound
+    /// once more, and the words are certain when the silence turns out to be the end.
+    private func readAgain(_ u: Utterance) {
+        guard let language else { return }
+        ear?.again { [self] sound in
+            Task {
+                let (all, feed) = AsyncStream<AnalyzerInput>.makeStream()
+                sound.forEach { feed.yield($0) }
+                feed.finish()
+                let copy = Utterance(Self.transcriber(language), all, names: names, patience: nil)
+                await copy.settle()
+                guard now === u, u.agrees(on: copy.text) else { return }
+                onPause?(copy.text)
             }
         }
     }
@@ -249,6 +279,8 @@ private final class Utterance {
     private var spoke = false
     private var sounded = Date()
     private var changed = Date()
+    /// The last sound before the silence in which the words were read again, and those words.
+    private var pause: (after: Date, words: String?)?
 
     init(_ transcriber: SpeechTranscriber, _ sound: AsyncStream<AnalyzerInput>, names: [String], patience: Double?) {
         self.patience = patience
@@ -288,6 +320,23 @@ private final class Utterance {
         // Only the room still makes a noise.
         return !text.isEmpty && Date().timeIntervalSince(changed) > 2.5
     }
+
+    /// Whether a short silence begins, once for each.
+    func pauses() -> Bool {
+        guard spoke, pause?.after != sounded, Date().timeIntervalSince(sounded) > 0.15 else { return false }
+        pause = (sounded, nil)
+        return true
+    }
+
+    /// Keeps the words of the second reading, unless the person has gone on.
+    func agrees(on words: String) -> Bool {
+        guard pause?.after == sounded, !words.isEmpty else { return false }
+        pause?.words = words
+        return true
+    }
+
+    /// All words, when they are certain already.
+    var sure: String? { pause?.after == sounded ? pause?.words : nil }
 
     /// Waits for the last words.
     func settle() async {

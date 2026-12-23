@@ -91,6 +91,8 @@ final class Dive {
     @ObservationIgnored private var answered = false
     /// The person showed that they are done, so an open sentence is over too.
     @ObservationIgnored private var sure = false
+    /// It has started early on what is being said.
+    @ObservationIgnored private var guessed = false
     /// When it began to wait for words, and what it said while it waits.
     @ObservationIgnored private var waiting = (since: Date.distantPast, hint: "")
     /// The screen is locked or asleep.
@@ -116,6 +118,7 @@ final class Dive {
         }
         mouth.onQuiet = { [unowned self] in finish() }
         voice.onWords = { [unowned self] in heard($0) }
+        voice.onPause = { [unowned self] in guess($0) }
         voice.onEnd = { [unowned self] in ended($0) }
         voice.onProblem = { [unowned self] in
             guard phase == .listening else { return }
@@ -289,6 +292,8 @@ final class Dive {
         acting = false
         prefix = ""
         sure = false
+        guessed = false
+        voice.eager = true
         mood = .listening
         phase = .listening
         watch.mode = .escape
@@ -359,6 +364,23 @@ final class Dive {
         }
         let said = prefix + (Name.request(in: text) ?? text)
         (words, hinting) = said.isEmpty ? ("I’m listening", true) : (said, false)
+        if guessed { engine.event("heard", ["text": said]) }
+    }
+
+    /// These may be all the words, so Claude starts on them. Nothing of it shows before that is
+    /// certain. A wrong start costs almost as much as a request, so there is only one, and none
+    /// with Google, which counts requests by the minute.
+    private func guess(_ all: String) {
+        guard phase == .listening, !mouth.busy, brain != .gemini, !guessed else { return }
+        let text = theirs(all)
+        let said = prefix + (Name.request(in: text) ?? text)
+        guard said.contains(" "), !Talk.isUnfinished(said), Talk.nod(said) == .none, !Talk.isHush(said) else { return }
+        guessed = true
+        engine.event("guess", request(said))
+    }
+
+    private func request(_ text: String) -> [String: Any] {
+        ["text": text, "show": show, "careful": careful, "cut": cut ?? ""]
     }
 
     private func ended(_ all: String) {
@@ -438,6 +460,9 @@ final class Dive {
         quieten()
         // Somebody may just begin to answer.
         if phase == .listening { voice.drop() }
+        if guessed { engine.event("stop") }
+        guessed = false
+        voice.eager = false
         watch.mode = quiet
         mood = .calm
         words = ""
@@ -464,7 +489,9 @@ final class Dive {
         phase = .working
         if NSApp.isActive { front?.activate() }
         if speaks { mouth.open() }
-        engine.event("ask", ["text": text, "show": show, "careful": careful, "cut": cut ?? ""])
+        guessed = false
+        voice.eager = false
+        engine.event("ask", request(text))
     }
 
     /// Ends the request without a word, because another one is coming.

@@ -493,7 +493,12 @@ fn a_guess_saves_time_and_shows_nothing() -> bool {
     // The person left.
     let (r, _) = start("{\"type\":\"stop\"}");
     let gone = r.times("where") + r.times("stopped") + r.times("halt") == 0 && sent(&r, "interrupt") == 1;
-    quiet && ready && p.times("step") == 1 && taken && new && gone && words::same("Hey, Notes kholo!", "hey notes  kholo") && !words::same("a b", "ab")
+    // The same words, written another way, change nothing. More words take it back at once.
+    let (mut h, _) = start("{\"type\":\"heard\",\"text\":\"Write hello.\"}");
+    let waits = sent(&h, "interrupt") == 0;
+    h.event("{\"type\":\"heard\",\"text\":\"write hello to\"}");
+    let more = waits && sent(&h, "interrupt") == 1 && h.times("where") == 0;
+    more && quiet && ready && p.times("step") == 1 && taken && new && gone && words::same("Hey, Notes kholo!", "hey notes  kholo") && !words::same("a b", "ab")
 }
 
 fn clicks_stay_on_the_screen() -> bool {

@@ -236,6 +236,7 @@ impl Engine {
                 self.cut(v.get("cut").str());
                 self.guess(v.get("text").str(), v.get("show").is_true(), v.get("careful").is_true());
             }
+            "heard" if self.held && !words::same(v.get("text").str().trim(), &self.asked) => self.drop_guess(),
             "stop" => self.stop(),
             "screen" if current => self.saw(Screen::read(&v), picture),
             "here" if current => self.placed(&v),

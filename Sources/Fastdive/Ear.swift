@@ -40,6 +40,8 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     private var session: AVCaptureSession?
     private var feed: AsyncStream<AnalyzerInput>.Continuation?
     private var past: [AVAudioPCMBuffer] = []
+    /// All that was given away since the last beginning.
+    private var given: [AnalyzerInput] = []
     /// The noise of the room, in decibels.
     private var room: Float = -45
     /// Seconds of voice, which fade fast, so that a key click is not a word.
@@ -89,6 +91,14 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
 
     func end() { queue.async { [self] in stopFeeding() } }
 
+    /// All of the sound since the beginning, once more.
+    func again(_ then: @escaping @MainActor ([AnalyzerInput]) -> Void) {
+        queue.async { [self] in
+            let all = given
+            DispatchQueue.main.async { MainActor.assumeIsolated { then(all) } }
+        }
+    }
+
     private func shut() {
         session?.stopRunning()
         session = nil
@@ -97,7 +107,7 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     private func startFeeding() {
         let (sound, feed) = AsyncStream<AnalyzerInput>.makeStream()
         self.feed = feed
-        for buffer in past { feed.yield(AnalyzerInput(buffer: buffer)) }
+        for buffer in past { give(buffer) }
         past = []
         peak = (0, false, 0)
         tell { $0.onSound?(sound) }
@@ -106,7 +116,14 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     private func stopFeeding() {
         feed?.finish()
         feed = nil
+        given = []
         voice = 0
+    }
+
+    private func give(_ buffer: AVAudioPCMBuffer) {
+        let sound = AnalyzerInput(buffer: buffer)
+        given.append(sound)
+        feed?.yield(sound)
     }
 
     private func tell(_ what: @escaping @MainActor (Ear) -> Void) {
@@ -144,8 +161,8 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
         let loud = loudness > max(room + 10, -58) && other
         voice = min(max(voice + (loud ? seconds : -seconds / 2), 0), 0.3)
 
-        if let feed {
-            feed.yield(AnalyzerInput(buffer: buffer))
+        if feed != nil {
+            give(buffer)
             let level = Double(min(max((loudness - room - 6) / 30, 0), 1))
             peak = (max(peak.level, level), peak.loud || loud, peak.seconds + seconds)
             if peak.seconds > 0.03 {
