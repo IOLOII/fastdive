@@ -363,9 +363,14 @@ final class Ink {
         return way.place(at: (time - stroke.end) / (queue[1].start - stroke.end) * way.seconds)
     }
 
-    /// Where the mascot points while the person does what it shows: the upper right of the ring.
+    /// Where the mascot points while the person does what it shows: at the upper right of the
+    /// ring, or as near to that as it can be without covering a note or what is in the ring.
     var target: CGPoint? {
-        drawings.first(where: { $0.points && $0.size == 0 })?.strokes[0].way.max { $0.x * 2 - $0.y < $1.x * 2 - $1.y }
+        guard let mark = drawings.first(where: { $0.points && $0.size == 0 }) else { return nil }
+        let ring = mark.strokes[0].way, body = CompanionView.small
+        let keep = drawings.filter { $0.size > 0 }.map(\.bounds) + [mark.bounds.insetBy(dx: 14 + mark.bounds.width / 8, dy: 26)]
+        let free = ring.filter { p in !keep.contains { $0.intersects(CGRect(x: p.x, y: p.y, width: body, height: body)) } }
+        return (free.isEmpty ? ring : free).max { $0.x * 2 - $0.y < $1.x * 2 - $1.y }
     }
 
     /// The pen stops after the letter or line that it is at.
