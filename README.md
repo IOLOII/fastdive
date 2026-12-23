@@ -81,7 +81,7 @@ You can talk over it, and it listens. English, Hindi and both in one sentence wo
 Its colour tells what it does: blue listens, violet thinks, orange works, amber asks you something, pink is done.
 
 <p align="center">
-  <img alt="A ring drawn by hand around a pop-up menu, with handwriting beside it" src="docs/images/show.webp" width="430">
+  <img alt="A savings chart with a ring, an arrow and handwriting drawn on top of it" src="docs/images/show.webp" width="430">
   <img alt="Fastdive asks before it deletes a customer" src="docs/images/question.webp" width="430">
 </p>
 
@@ -149,10 +149,6 @@ tools/rattle.sh prove         # the engine, compiled and proved by Rattle in a c
 ```
 
 [How it works](docs/HOW-IT-WORKS.md) explains the parts, the speed and what the proof covers.
-
-## Thanks
-
-Fastdive began as a rewrite of [Dive Makeup](https://github.com/web-casa/divemakeup) by web-casa, a cross-platform companion in Go. The code is new, and it keeps lessons from there: the risky words in eight languages, the care around password fields, and how to type and click on a Mac without surprises. See [NOTICE](NOTICE).
 
 <p align="center">
   <a href="https://velofy.co/"><picture>

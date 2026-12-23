@@ -1,7 +1,5 @@
 Fastdive
 Copyright 2026 Velofy
 
-Fastdive began as a rewrite of Dive Makeup (https://github.com/web-casa/divemakeup),
-Copyright the Dive Makeup authors, licensed under the Apache License 2.0. The code is new.
-Its safety rules, its list of risky words in eight languages and its lessons about reading
-and driving macOS come from that project.
+Some safety rules and word lists: Copyright 2026 web-casa / divemakeup contributors,
+Apache License 2.0, https://github.com/web-casa/divemakeup
