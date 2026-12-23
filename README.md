@@ -19,6 +19,7 @@
   <a href="https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg"><strong>Download for Mac</strong></a> ·
   <a href="https://fastdive.velofy.co/">Website</a> ·
   <a href="#install">Install</a> ·
+  <a href="#free-pro-and-max">Pricing</a> ·
   <a href="#if-something-doesnt-work">Help</a> ·
   <a href="docs/HOW-IT-WORKS.md">How it works</a>
 </p>
@@ -125,6 +126,21 @@ The line comes from [Chert](https://chert.dev/), a separate paid service with a 
 - **Whoever sits at the Mac goes first.** A key or a grab of the mouse stops it, and it tells you so.
 - **It answers with words.** To get a file, ask it to email the file to you.
 - On a shared line, a call lasts up to five minutes. What isn't done by then arrives as a text.
+
+## Free, Pro and Max
+
+This app is Free, and all of it is here. Two paid plans are planned, where Velofy pays for the AI. They aren't out yet, and what's in them can still change.
+
+| | Free | Pro, planned | Max, planned |
+| --- | --- | --- | --- |
+| **Price** | $0 | $20 a month, or $16 billed yearly | $100 a month, or $80 billed yearly |
+| **The AI** | Your Claude Code or your own key | Included, no key | Included, with five times as much use |
+| **Faster answers**, from faster servers | | Yes | Yes |
+| **A memory** of people, files and how you like things done | | Yes | Yes |
+| **Work in the cloud**, also while your Mac sleeps | | | Yes |
+| **A FaceTime number**, to call your Fastdive and get work done | [With your own line](#call-your-mac) | | Included |
+
+[**Book a call**](https://cal.com/anishfyi) to be among the first. The rest of this page is about Free, also [where things go](#where-things-go).
 
 ## Choose what it thinks with
 
