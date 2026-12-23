@@ -8,7 +8,7 @@
 - Homebrew: brew install --cask velofy/tap/fastdive
 - Runs on: macOS 26 or later, Apple silicon
 - Thinks with: your own Claude Code (the default, with Sonnet 5.6), or your own key for the Claude API, Google Gemini or OpenAI
-- Speaks with: the best voice on the Mac (the default, free), or a natural voice from OpenAI, Google or ElevenLabs with your own key
+- Speaks with: a natural English voice that runs on the Mac itself (the default, free, no key; Phonon by Gradium, one download of 135 MB from Hugging Face after setup), the Mac's own voice (also for all other languages), or a voice from OpenAI, Google or ElevenLabs with your own key
 - Speed: plain requests such as "click Save", "scroll down" and "new tab" need no model and run less than half a second after the last word. Others start at the first short silence.
 - Needs: the microphone, Accessibility and Screen Recording permissions
 - Languages: English, Hindi and a mix of both in one sentence, and the other languages of macOS dictation
