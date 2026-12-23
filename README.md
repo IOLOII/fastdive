@@ -12,6 +12,7 @@
   <img alt="Runs on macOS 26 or later" src="https://img.shields.io/badge/macOS-26_or_later-18181A?logo=apple&logoColor=white">
   <img alt="Written in Swift" src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white">
   <a href="docs/HOW-IT-WORKS.md#the-proof"><img alt="Engine proved with Rattle" src="https://img.shields.io/badge/engine-proved_with_Rattle-18181A"></a>
+  <a href="#imessage-and-facetime-with-chert"><img alt="iMessage and FaceTime line with Chert" src="https://img.shields.io/badge/iMessage_%26_FaceTime-with_Chert-34C759?logo=imessage&logoColor=white"></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache_2.0-18181A"></a>
 </p>
 
@@ -19,6 +20,7 @@
   <a href="https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg"><strong>Download for Mac</strong></a> ·
   <a href="https://fastdive.velofy.co/">Website</a> ·
   <a href="#install">Install</a> ·
+  <a href="#imessage-and-facetime-with-chert">iMessage and FaceTime</a> ·
   <a href="#free-pro-and-max">Pricing</a> ·
   <a href="#if-something-doesnt-work">Help</a> ·
   <a href="docs/HOW-IT-WORKS.md">How it works</a>
@@ -29,6 +31,8 @@
 </p>
 
 Fastdive is a small companion for the Mac: a pointer with a face. It's always listening, looks at your screen when you ask, does what you said, talks back and draws on the screen. It thinks with the Claude Code you already have. It's an open source answer to OpenAI's Skydive, for people who use Claude.
+
+**Away from your Mac?** Host Fastdive on a line from [Chert](https://chert.dev/), then text it on iMessage or call it on FaceTime. [How that works](#imessage-and-facetime-with-chert)
 
 ## Install
 
@@ -105,15 +109,16 @@ Its colour tells what it does: blue listens, violet thinks, orange works, amber 
   <img alt="Fastdive asks before it deletes a customer" src="docs/images/question.webp" width="430">
 </p>
 
-## Call your Mac
+<a id="call-your-mac"></a>
+## iMessage and FaceTime, with Chert
 
-Put Fastdive on a phone line, and you can text it or FaceTime it from anywhere. It does the work on your Mac and answers the same way.
+[Chert](https://chert.dev/) gives Fastdive a line of its own. Text it on iMessage or call it on FaceTime from anywhere: it does the work on your Mac and answers the same way.
 
 > **You:** Send Paul the San Francisco quotes.
 > **Fastdive:** Send this? 6 files to Paul. Reply yes or no.
 > **You:** yes
 
-The line comes from [Chert](https://chert.dev/), a separate paid service with a free 24-hour trial.
+Chert is a separate paid service with a free 24-hour trial. To set it up:
 
 1. Get a shared line in the [Chert app](https://app.chert.dev) and verify your phone.
 2. Make a project key on its Developer page.
@@ -138,7 +143,7 @@ This app is Free, and all of it is here. Two paid plans are planned, where Velof
 | **Faster answers**, from faster servers | | Yes | Yes |
 | **A memory** of people, files and how you like things done | | Yes | Yes |
 | **Work in the cloud**, also while your Mac sleeps | | | Yes |
-| **A FaceTime number**, to call your Fastdive and get work done | [With your own line](#call-your-mac) | | Included |
+| **A FaceTime number**, to call your Fastdive and get work done | [With your own Chert line](#imessage-and-facetime-with-chert) | | Included |
 
 [**Book a call**](https://cal.com/anishfyi) to be among the first. The rest of this page is about Free, also [where things go](#where-things-go).
 
