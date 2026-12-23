@@ -47,8 +47,10 @@ function frame(now) {
     // Its tip is what points.
     const size = small.canvas.clientWidth, reach = size / 2 / small.room, x = at[0] - (tip[0] - .08) * reach, y = at[1] - tip[1] * reach
     small.canvas.style.transform = `translate(${x - size / 2}px, ${y - size / 2}px)`
-    const left = x + 30 + words.offsetWidth > innerWidth - 8
-    words.style.transform = `translate(${left ? at[0] - 14 - words.offsetWidth : x + 30}px, ${y - words.offsetHeight / 2}px)`
+    // Its words go to the right, or to the left, or below where neither has room.
+    const wide = words.offsetWidth, right = x + 30, left = at[0] - 14 - wide, fits = right + wide <= innerWidth - 8
+    const [to, down] = fits ? [right, 0] : left >= 8 ? [left, 0] : [Math.max(8, innerWidth - 8 - wide), 46]
+    words.style.transform = `translate(${to}px, ${y + down - words.offsetHeight / 2}px)`
   }
   running = (seen && !still.matches) || working
   if (running) requestAnimationFrame(frame)
@@ -202,7 +204,43 @@ async function stop() {
   if (mine === turn) done()
 }
 addEventListener('keydown', e => { if (e.key === 'Escape') stop() })
-addEventListener('pointerdown', e => { if (!e.target.closest('[data-ask]')) stop() })
+addEventListener('pointerdown', e => { if (!e.target.closest('[data-ask], [data-copy]')) stop() })
+
+// The prompt for Claude Code. The mascot says what to do with it.
+
+for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', async () => {
+  const label = $('span', b), prompt = $('#prompt')
+  const copied = await navigator.clipboard.writeText(prompt.textContent).then(() => true, () => false)
+  if (!copied) {
+    // Without the clipboard, the prompt is marked, ready for Command-C.
+    getSelection().selectAllChildren(prompt)
+    prompt.scrollIntoView({ block: 'center' })
+  }
+  b.style.minWidth = `${b.offsetWidth}px`
+  label.textContent = copied ? 'Copied' : 'Press Command-C'
+  b.classList.add('done')
+  clearTimeout(b.timer)
+  b.timer = setTimeout(() => { label.textContent = 'Copy the prompt'; b.classList.remove('done') }, 3200)
+  if (copied) tell(b, 'Paste it into Claude Code.')
+})
+
+/** The mascot comes to `el` and says something. */
+async function tell(el, text) {
+  const mine = ++turn, [x, y] = middle(el)
+  done()
+  at = [x + 60, Math.min(y + 170, innerHeight - 60)]
+  small.mood = 'happy'
+  say(text)
+  guide.hidden = false
+  wake()
+  try {
+    await glide(mine, el, [.9, .94])
+    await pause(mine, 2600)
+    done()
+  } catch (stopped) {
+    if (!(stopped instanceof Stopped)) throw stopped
+  }
+}
 
 // The recording plays while it is on the screen
 

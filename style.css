@@ -32,6 +32,9 @@ html:not(.js) .needs-js { display: none !important; }
 .btn { display: inline-flex; align-items: center; gap: var(--space-sm); min-height: 60px; padding: 0 var(--space-lg); border: 0; border-radius: var(--radius-pill); background: var(--color-accent); color: var(--color-accent-ink); font-size: 1.1875rem; font-weight: 700; text-decoration: none; white-space: nowrap; transition: transform var(--dur-short) var(--ease-out); }
 .btn:hover { transform: translateY(-2px); }
 .btn:active { transform: translateY(0) scale(0.985); }
+.btn.ghost { justify-content: center; background: none; color: var(--color-ink); box-shadow: inset 0 0 0 2px var(--color-ink); cursor: pointer; }
+.btn.ghost:hover, .btn.ghost.done { background: var(--color-ink); color: var(--color-paper); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); max-width: none; }
 .btn.big { min-height: 76px; padding: 0 var(--space-xl); font-size: 1.4375rem; }
 
 /* The first screen: the mascot points at the words and watches */
@@ -113,6 +116,10 @@ html:not(.js) .needs-js { display: none !important; }
 .get ol { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xl) var(--gap-columns); }
 .get li { display: grid; align-content: start; gap: var(--space-xs); }
 .get li p { max-width: 38ch; }
+.prompt { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--space-xl) var(--gap-columns); align-items: start; padding-top: var(--space-2xl); border-top: var(--rule-hair) solid var(--color-rule); }
+.prompt > div { display: grid; justify-items: start; gap: var(--space-sm); }
+.prompt .btn { margin-top: var(--space-md); }
+.prompt pre { margin: 0; padding: var(--space-lg); border-radius: var(--radius-card); background: var(--color-paper-2); font: 400 0.9375rem/1.6 var(--font-code); white-space: pre-wrap; overflow-wrap: anywhere; }
 .get kbd { padding: var(--space-3xs) var(--space-xs); border-radius: 7px; background: var(--color-paper); font: 550 0.9em var(--font-body); }
 
 .foot .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-md) var(--space-xl); padding-block: var(--space-xl); }
@@ -126,7 +133,7 @@ html:not(.js) .needs-js { display: none !important; }
 .guide { position: fixed; inset: 0 auto auto 0; z-index: var(--z-guide); pointer-events: none; }
 .guide > * { position: absolute; left: 0; top: 0; will-change: transform; }
 .guide canvas { width: 58px; height: 58px; max-width: none; filter: var(--shadow-mascot); }
-.guide p { width: max-content; max-width: 250px; padding: var(--space-xs) var(--space-md); font-size: var(--text-sm); line-height: 1.35; }
+.guide p { width: max-content; max-width: 290px; padding: var(--space-xs) var(--space-md); font-size: var(--text-sm); line-height: 1.35; }
 .guide p:empty { display: none; }
 .ink { position: absolute; inset: 0 auto auto 0; z-index: calc(var(--z-guide) - 1); overflow: visible; max-width: none; pointer-events: none; transition: opacity var(--dur-short) var(--ease-out); }
 .ink.off { opacity: 0; }
@@ -138,6 +145,7 @@ html:not(.js) .needs-js { display: none !important; }
   :root { --gutter: 28px; --section-gap: 104px; --gap-columns: 28px; }
   .take, .rules .wrap, .show, .stop .wrap, .get .wrap { grid-template-columns: minmax(0, 1fr); }
   .where dl { gap: var(--space-xl); }
+  .prompt { grid-template-columns: minmax(0, 1fr); }
   .pointer { width: 108vw; right: -20vw; top: auto; bottom: -38vw; }
   .hero { align-self: start; padding-top: var(--space-xl); }
   .first { min-height: max(calc(100svh + 130px), 940px); }
@@ -158,6 +166,7 @@ html:not(.js) .needs-js { display: none !important; }
   .top nav a[href^="#"] { display: none; }
   .lists, .where dl, .get ol { grid-template-columns: minmax(0, 1fr); }
   .btn.big { padding: 0 var(--space-lg); font-size: 1.25rem; }
-  .proof pre { font-size: 0.8125rem; }
+  .proof pre, .prompt pre { font-size: 0.8125rem; }
+  .prompt pre { padding: var(--space-md); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; } }
