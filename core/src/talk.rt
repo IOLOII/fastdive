@@ -82,6 +82,11 @@ pub fn is_open(text: &str) -> bool {
         Some(w) => w.as_str(),
         None => return false,
     };
+    // "What is this window for", without the question mark that the recognizer forgets.
+    let asks = words.iter().take(2).any(|w| matches!(w.as_str(), "what" | "who" | "where" | "which"));
+    if asks && matches!(last, "for" | "from" | "with" | "like" | "at") {
+        return false;
+    }
     OPEN.contains(&last) && !SHUT.iter().any(|(a, b)| *a == before && *b == last)
 }
 

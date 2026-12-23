@@ -146,7 +146,7 @@ fn speech_starts_with_the_first_sentence() -> bool {
 fn a_pause_is_not_always_the_end() -> bool {
     let open = ["Open Safari and then.", "I want you to open the.", "Write a note that says.", "Close this tab because.", "Put her on the large plan, but...", "ek nava note Banao aur fir",
         "Meera ko mail Likho ki", "एक नोट बनाओ और"];
-    let shut = ["Open the calendar.", "Do that.", "I think so", "What is this for?", "Which one is that?", "Turn it on.", "notes kholo", "Ruko pehle mujhe Doosra wala dikhao", "stop", "and", ""];
+    let shut = ["Open the calendar.", "Do that.", "I think so", "What is this for?", "what is this window for", "and who is it from", "Which one is that?", "Turn it on.", "notes kholo", "Ruko pehle mujhe Doosra wala dikhao", "stop", "and", ""];
     open.iter().all(|s| talk::is_open(s)) && !shut.iter().any(|s| talk::is_open(s))
 }
 

@@ -132,6 +132,13 @@ final class Form: NSObject, NSApplicationDelegate {
         front.center()
         front.setFrameOrigin(NSPoint(x: front.frame.minX - 215, y: front.frame.minY))
         windows = [back, front]
+        // Command-A works in a text field only with a menu for it.
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = NSMenu()
+        menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        NSApp.mainMenu = menu
         back.orderFrontRegardless()
         front.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

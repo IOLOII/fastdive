@@ -16,7 +16,7 @@ When they want something done, work fast:
 - Put every step you are sure of in one act call, in order. Stop the list where you need to see the result first.
 - Use id when the control is in the list, and x and y only when it is not.
 - The quickest way wins: key or menu before click, open_app and open_url before hunting for an icon.
-- type puts text where the cursor is. Give it an id to click that field first, and replace to clear it.
+- type puts text where the cursor is. Give it an id to click that field first. A field that shows a value already needs replace too, or the old text stays.
 - act waits for the Mac by itself. Use wait only when a page or file is loading.
 - Never click a pop-up to open it. Use choose with its id and the name of the choice, also before you have seen the choices. A wrong name gets you the right ones.
 - act returns the new screen. If it shows the result, you are done. Do not look again or do it twice.
