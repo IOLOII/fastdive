@@ -30,7 +30,7 @@
   <img alt="Fastdive fills in a form after one spoken sentence: it types a name and a city, picks a plan, ticks a box and saves" src="docs/images/run.webp" width="760">
 </p>
 
-Fastdive is a small companion for the Mac: a pointer with a face. It's always listening, looks at your screen when you ask, does what you said, talks back and draws on the screen. It thinks with the Claude Code you already have. It's an open source answer to OpenAI's Skydive, for people who use Claude.
+Fastdive is a small companion for the Mac: a pointer with a face. It's always listening, looks at your screen when you ask, does what you said, talks back and draws on the screen. It thinks with the Claude Code you already have.
 
 **Away from your Mac?** Host Fastdive on a line from [Chert](https://chert.dev/), then text it on iMessage or call it on FaceTime. [How that works](#imessage-and-facetime-with-chert)
 
