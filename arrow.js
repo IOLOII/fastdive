@@ -1,4 +1,4 @@
-/* The app's own mascot: a soft pointer with a face. The same numbers as Arrow.swift and
+/* The app's own mascot: a soft pointer with a face. The same numbers as Mascot.swift and
    face.rt in the source. */
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b)
 
@@ -8,6 +8,7 @@ const moods = {
   listening: (x, y, v) => [1.06 + .12 * v, 0, x * .5, y * .5 - .15, .1, 1 + .04 * v, .6, 33, 125, 245],
   thinking: (x, y, v, t) => { const s = t % 2600 < 1300 ? .75 : -.75; return [.95, 0, s, -.85, .09 * s, 1, 0, 125, 87, 232] },
   working: (x, y) => [.9, 0, x, y, 0, 1, .3, 245, 92, 51],
+  asking: () => [1.15, 0, 0, .1, -.14, 1.03, .1, 227, 148, 10],
   happy: (x, y) => [1, 1, x * .5, y * .5, 0, 1.04, 1.3, 237, 69, 133],
 }
 
@@ -26,7 +27,6 @@ export class Arrow {
     this.canvas = canvas
     this.deep = deep
     this.room = deep ? 1.75 : 1.2
-    this.casts = true
     this.now = moods.calm(0, 0)
     this.speed = this.now.map(() => 0)
     this.mood = 'calm'
@@ -43,7 +43,7 @@ export class Arrow {
     if (this.deep) this.light()
   }
 
-  /** Paints the light and the shadow once. They lie over and under the colour, which can change. */
+  /** Paints the light and the shadow once. They lie over and under the colour, which can change: warm light for warm ones, and cool light. */
   light() {
     const w = this.canvas.width, r = this.reach
     const layer = paint => {
@@ -56,15 +56,15 @@ export class Arrow {
     const cast = (c, color, blur, x, y) => { c.shadowColor = color; c.shadowBlur = blur * r; c.shadowOffsetX = x * r; c.shadowOffsetY = y * r }
     this.under = layer(c => {
       // Only the shadow lands on the canvas. The body that casts it is far outside.
-      for (const [alpha, blur, y] of [[.17, .34, .17], [.14, .08, .04]]) {
-        cast(c, `rgb(40 16 12 / ${alpha})`, blur, 20, y)
+      for (const [alpha, blur, y] of [[.34, .34, .17], [.2, .08, .04]]) {
+        cast(c, `rgb(0 0 0 / ${alpha})`, blur, 20, y)
         c.save()
         c.translate(-20, 0)
         c.fill(body)
         c.restore()
       }
     })
-    this.over = layer(c => {
+    const over = ([sun, low, side, shade, rim]) => layer(c => {
       const glow = (x, y, size, color, alpha) => {
         const g = c.createRadialGradient(x, y, 0, x, y, size)
         for (const [at, by] of [[0, 1], [.5, .42], [1, 0]]) g.addColorStop(at, `rgb(${color} / ${alpha * by})`)
@@ -72,19 +72,20 @@ export class Arrow {
         c.fillRect(-2, -2, 4, 4)
       }
       c.clip(body)
-      glow(-.4, -.8, 1.15, '255 214 170', .42)
-      glow(-.4, 1.3, .95, '150 16 20', .26)
-      glow(1.15, .5, .7, '170 24 30', .2)
+      glow(-.4, -.8, 1.15, sun, .42)
+      glow(-.4, 1.3, .95, low, .26)
+      glow(1.15, .5, .7, side, .2)
       // Light along the upper edge and shade along the lower one: what lies around the body casts both.
       const around = new Path2D()
       around.rect(-4, -4, 8, 8)
       around.addPath(body)
-      for (const edge of [['rgb(150 18 16 / .42)', .15, -.035, -.065], ['rgb(255 240 222 / .8)', .035, .009, .017]]) {
+      for (const edge of [[`rgb(${shade} / .42)`, .15, -.035, -.065], [`rgb(${rim} / .8)`, .035, .009, .017]]) {
         cast(c, ...edge)
         c.fillStyle = '#000'
         c.fill(around, 'evenodd')
       }
     })
+    this.over = [['255 214 170', '150 16 20', '170 24 30', '150 18 16', '255 240 222'], ['150 226 255', '30 6 130', '40 10 150', '16 14 120', '226 244 255']].map(over)
   }
 
   step(dt, time) {
@@ -99,6 +100,19 @@ export class Arrow {
     }
   }
 
+  /** A push that it springs back from. */
+  kick(tilt, size) {
+    this.speed[4] += tilt
+    this.speed[5] += size
+  }
+
+  /** Whether this place on the screen is on its body. */
+  hit(x, y) {
+    const c = this.canvas.getContext('2d'), w = this.canvas.width, box = this.canvas.getBoundingClientRect(), by = w / box.width
+    c.setTransform(this.reach, 0, 0, this.reach, w / 2 - .08 * this.reach, w / 2)
+    return c.isPointInPath(body, (x - box.left) * by, (y - box.top) * by)
+  }
+
   draw() {
     const c = this.canvas.getContext('2d'), w = this.canvas.width, [open, joy, x, y, tilt, size, smile, ...rgb] = this.now
     const shade = by => `rgb(${rgb.map(v => Math.round(v + ((by > 0 ? 255 : 0) - v) * Math.abs(by))).join(' ')})`
@@ -109,12 +123,14 @@ export class Arrow {
     c.scale(this.reach * size, this.reach * size)
     const g = c.createLinearGradient(.45, -.6, -.55, .95)
     for (const [at, by] of this.deep ? [[0, .06], [.5, 0], [1, -.1]] : [[0, .13], [.45, 0], [1, -.24]]) g.addColorStop(at, shade(by))
-    const lay = layer => c.drawImage(layer, -this.room, -this.room, this.room * 2, this.room * 2)
-    if (this.deep && this.casts) lay(this.under)
+    const lay = (layer, alpha = 1) => { c.globalAlpha = alpha; c.drawImage(layer, -this.room, -this.room, this.room * 2, this.room * 2); c.globalAlpha = 1 }
+    if (this.deep) lay(this.under)
     c.fillStyle = g
     c.fill(body)
     if (this.deep) {
-      lay(this.over)
+      const cool = clamp((rgb[2] - rgb[0]) / 160, 0, 1)
+      lay(this.over[0], 1 - cool)
+      lay(this.over[1], cool)
       c.shadowColor = `rgb(${rgb.map(v => Math.round(Math.max(v, 0) * .45)).join(' ')} / .5)`
       c.shadowBlur = .05 * this.reach
       c.shadowOffsetY = .02 * this.reach

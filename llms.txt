@@ -6,7 +6,7 @@
 - Source: https://github.com/velofy/fastdive (Apache 2.0)
 - Install in one line: curl -fsSL https://fastdive.velofy.co/install.sh | sh
 - Homebrew: brew install --cask velofy/tap/fastdive
-- Disk image: https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg (macOS 26 or later, Apple silicon, not notarised by Apple)
+- Runs on: macOS 26 or later, Apple silicon
 - Thinks with: your own Claude Code (the default, with Sonnet 5.6), or your own key for the Claude API, Google Gemini or OpenAI
 - Speaks with: the best voice on the Mac (the default, free), or a natural voice from OpenAI, Google or ElevenLabs with your own key
 - Speed: plain requests such as "click Save", "scroll down" and "new tab" need no model and run less than half a second after the last word. Others start at the first short silence.
