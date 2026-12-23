@@ -54,6 +54,9 @@ final class Channel: NSObject, URLSessionDataDelegate {
         task.cancel()
     }
 
+    /// Ends all requests, and each still hears that it is over. No other can follow.
+    func end() { session.invalidateAndCancel() }
+
     func close() {
         jobs = [:]
         session.invalidateAndCancel()

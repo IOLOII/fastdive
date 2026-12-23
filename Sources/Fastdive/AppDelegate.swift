@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var status: NSStatusItem!
     private lazy var setup = Setup(dive)
     private var setupWindow: NSWindow?
+    private lazy var phone = Phone(dive)
+    private var phoneWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         stage = Stage(dive)
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         HotKey.register(down: { [unowned self] in dive.press() }, up: { [unowned self] in dive.release() })
         dive.connect()
+        phone.open()
         if !(Rights.hands && Rights.eyes && Voice.allowed) {
             showSetup()
         } else if !startedAtLogin {
@@ -75,7 +78,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func windowWillClose(_ note: Notification) { setup.close() }
+    func windowWillClose(_ note: Notification) { if note.object as? NSWindow == setupWindow { setup.close() } }
+
+    /// The helper for calls has to free the line, which takes a moment.
+    func applicationWillTerminate(_ note: Notification) { phone.calls.stop() }
+
+    @objc private func openPhone() {
+        if phoneWindow == nil {
+            if NSApp.mainMenu == nil { NSApp.mainMenu = editing() }
+            let view = NSHostingController(rootView: PhoneView(phone: phone, form: PhoneForm()))
+            view.sizingOptions = .preferredContentSize
+            let w = NSWindow(contentViewController: view)
+            w.styleMask = [.titled, .closable, .fullSizeContentView]
+            w.title = "Phone Line"
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            w.isMovableByWindowBackground = true
+            w.isReleasedWhenClosed = false
+            w.center()
+            phoneWindow = w
+        }
+        phoneWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func phoneOn() { phone.wanted.toggle() }
 
     /// This app has no menu bar, but Command-V in a text field works only with such a menu.
     private func editing() -> NSMenu {
@@ -113,6 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, "Speak Its Answers", #selector(aloud), on: dive.aloud)
         menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphones()
         menu.addItem(withTitle: "Thinks With", action: nil, keyEquivalent: "").submenu = brains()
+        if phone.ready { add(menu, "Answer My Phone Line", #selector(phoneOn), on: phone.wanted) }
+        add(menu, phone.ready ? "Phone Line…" : "Set Up a Phone Line…", #selector(openPhone))
         menu.addItem(.separator())
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)

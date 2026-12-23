@@ -53,8 +53,12 @@ final class Voice {
     @ObservationIgnored private var dead: [String] = []
     @ObservationIgnored private var using: String?
     @ObservationIgnored private var again: Task<Void, Never>?
+    /// The sound comes from a call, and not from a microphone.
+    @ObservationIgnored private let phone: Bool
 
-    init() {
+    init(phone: Bool = false) {
+        self.phone = phone
+        if phone { return }
         for change in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
             NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.choose() }
@@ -141,9 +145,15 @@ final class Voice {
         open = false
     }
 
+    /// The samples per second that the recognizer wants.
+    var rate: Int { Int(format?.sampleRate ?? 16000) }
+
+    /// More sound of the call.
+    func feed(_ sound: Data) { ear?.feed(sound) }
+
     /// Takes the best microphone, unless it is in use already.
     func choose() {
-        guard open else { return }
+        guard open, !phone else { return }
         dead = []
         guard let best = Microphone.order.first else { return next() }
         if best.uniqueID != using { use(best) }
@@ -151,7 +161,8 @@ final class Voice {
 
     /// This one gives nothing, so it is the turn of another.
     private func next() {
-        guard open else { return }
+        // A caller who says nothing can be perfectly quiet.
+        guard open, !phone else { return }
         if let using { dead.append(using) }
         using = nil
         if let other = Microphone.order.first(where: { !dead.contains($0.uniqueID) }) { return use(other) }

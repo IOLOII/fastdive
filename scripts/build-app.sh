@@ -2,7 +2,7 @@
 # Builds dist/Fastdive.app and dist/Fastdive-mac.dmg for Apple silicon.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=1.2.0
+version=1.3.0
 export MACOSX_DEPLOYMENT_TARGET=26.0
 app=dist/Fastdive.app
 [ -d dist ] && find dist -mindepth 1 -delete
@@ -16,6 +16,9 @@ iconutil -c icns dist/icons/Fastdive.iconset -o "$app/Contents/Resources/Fastdiv
 cp .build/release/Fastdive "$app/Contents/MacOS/Fastdive"
 strip -x "$app/Contents/MacOS/Fastdive"
 cp dist/icons/MenuBar.png LICENSE NOTICE "$app/Contents/Resources/"
+# The helper for calls on a phone line. Its parts come from npm when the person sets it up.
+mkdir -p "$app/Contents/Resources/line"
+cp line/agent.mjs line/package.json line/package-lock.json line/setup.sh line/run.sh "$app/Contents/Resources/line/"
 cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -26,7 +29,7 @@ cat > "$app/Contents/Info.plist" <<P
 <key>CFBundleIconFile</key><string>Fastdive</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>LSUIElement</key><true/>

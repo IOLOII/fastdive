@@ -29,9 +29,10 @@ final class Mouth {
     @ObservationIgnored private var making = false
     @ObservationIgnored private var watching: Task<Void, Never>?
 
-    init(_ echo: Echo) {
+    /// With `phone`, the sound goes there and not to the speakers.
+    init(_ echo: Echo, phone: (@Sendable (Data) -> Void)? = nil) {
         self.echo = echo
-        throat = Throat(echo)
+        throat = Throat(echo, phone: phone)
         NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.look() }
         }
@@ -182,8 +183,15 @@ final class Throat: @unchecked Sendable {
     // These belong to the queue.
     private var engine: AVAudioEngine?
     private var changes: NSObjectProtocol?
+    private let phone: (@Sendable (Data) -> Void)?
+    private var clock: DispatchSourceTimer?
 
-    init(_ echo: Echo) { self.echo = echo }
+    init(_ echo: Echo, phone: (@Sendable (Data) -> Void)? = nil) {
+        self.echo = echo
+        self.phone = phone
+    }
+
+    deinit { clock?.cancel() }
 
     // MARK: Sentences
 
@@ -298,6 +306,7 @@ final class Throat: @unchecked Sendable {
     func open() {
         queue.async { [self] in
             lock.withLock { idle = 0 }
+            if let phone { return call(phone) }
             guard engine == nil else { return }
             let engine = build()
             changes = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
@@ -320,7 +329,32 @@ final class Throat: @unchecked Sendable {
         }
     }
 
+    /// Sends sound into a call, a little ahead of the clock so that there are no gaps.
+    private func call(_ phone: @escaping @Sendable (Data) -> Void) {
+        guard clock == nil else { return }
+        let count = 480, ahead = 0.06
+        var next = CACurrentMediaTime()
+        let clock = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+        clock.schedule(deadline: .now(), repeating: .milliseconds(10), leeway: .milliseconds(1))
+        clock.setEventHandler { [weak self] in
+            guard let self else { return }
+            let now = CACurrentMediaTime()
+            // The Mac was too busy. What is late stays late, or it would all come at once.
+            if next < now - 0.2 { next = now }
+            while next < now + ahead {
+                var sound = [Float](repeating: 0, count: count)
+                fill(&sound, count, at: next)
+                phone(sound.map { Int16(max(min($0, 1), -1) * 32767) }.withUnsafeBytes { Data($0) })
+                next += Double(count) / Self.format.sampleRate
+            }
+        }
+        self.clock = clock
+        clock.resume()
+    }
+
     private func close() {
+        clock?.cancel()
+        clock = nil
         engine?.stop()
         engine = nil
         changes.map(NotificationCenter.default.removeObserver)

@@ -20,13 +20,13 @@ public extension Session {
 }
 
 /// Cuts a stream of bytes into lines.
-final class Lines: @unchecked Sendable {
+public final class Lines: @unchecked Sendable {
     private var rest = Data()
     private let done: ([Data]) -> Void
 
-    init(done: @escaping ([Data]) -> Void) { self.done = done }
+    public init(done: @escaping ([Data]) -> Void) { self.done = done }
 
-    func add(_ data: Data) {
+    public func add(_ data: Data) {
         guard let end = data.lastIndex(of: 10) else { return rest.append(data) }
         rest.append(data[data.startIndex...end])
         let lines = rest.split(separator: 10).map { Data($0) }

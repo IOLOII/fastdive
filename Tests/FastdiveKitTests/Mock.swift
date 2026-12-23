@@ -25,6 +25,8 @@ final class Mock: @unchecked Sendable {
     private let listener: NWListener
     private var got: [Request] = []
     private var script: [[Step]] = []
+    /// What it answers when somebody only reads, by the end of the address.
+    private var pages: [String: (Int, String)] = [:]
 
     /// All requests, less the free question about the model.
     var requests: [Request] { lock.withLock { got.filter(\.asks) } }
@@ -51,6 +53,7 @@ final class Mock: @unchecked Sendable {
     deinit { listener.cancel() }
 
     func add(_ steps: [Step]...) { lock.withLock { script += steps } }
+    func page(_ end: String, _ body: String, status: Int = 200) { lock.withLock { pages[end] = (status, body) } }
 
     private func take(_ connection: NWConnection, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, end, error in
@@ -67,7 +70,10 @@ final class Mock: @unchecked Sendable {
             let request = Request(line: lines[0], headers: headers, body: JSON(Data(body)) ?? .null)
             let steps: [Step] = lock.withLock {
                 self.got.append(request)
-                if !request.asks { return [.head(200), .send("{}")] }
+                if !request.asks {
+                    let page = self.pages.first { request.line.contains($0.key + " ") }?.value
+                    return page.map { [.head($0.0), .send($0.1)] } ?? [.head(200), .send("{}")]
+                }
                 return self.script.isEmpty ? [.head(500), .send("no script")] : self.script.removeFirst()
             }
             play(steps[...], connection)

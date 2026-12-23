@@ -87,6 +87,17 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
         }
     }
 
+    /// Sound of a call, in samples of 16 bits.
+    func feed(_ sound: Data) {
+        queue.async { [self] in
+            let count = AVAudioFrameCount(sound.count / 2)
+            guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count), let samples = buffer.int16ChannelData?[0] else { return }
+            buffer.frameLength = count
+            _ = sound.copyBytes(to: UnsafeMutableBufferPointer(start: samples, count: Int(count)))
+            take(buffer, at: CACurrentMediaTime() - Double(count) / format.sampleRate)
+        }
+    }
+
     func close() {
         queue.async { [self] in
             stopFeeding()

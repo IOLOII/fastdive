@@ -85,6 +85,28 @@ Its colour tells what it does: blue listens, violet thinks, orange works, amber 
   <img alt="Fastdive asks before it deletes a customer" src="docs/images/question.webp" width="430">
 </p>
 
+## Call your Mac
+
+Put Fastdive on a phone line, and you can text it or FaceTime it from anywhere. It does the work on your Mac and answers the same way.
+
+> **You:** Send Paul the San Francisco quotes.
+> **Fastdive:** Send this? 6 files to Paul. Reply yes or no.
+> **You:** yes
+
+The line comes from [Chert](https://chert.dev/), a separate paid service with a free 24-hour trial.
+
+1. Get a shared line in the [Chert app](https://app.chert.dev) and verify your phone.
+2. Make a project key on its Developer page.
+3. In Fastdive's menu, choose **Set Up a Phone Line…** and paste the project ID, the key and your number. Now you can text it.
+4. For FaceTime, press **Set Up** next to **FaceTime calls**. It opens Terminal once, to sign in with Chert's own command line tool and to connect LiveKit, which carries the sound. This needs Node 22 or 24.
+
+- **Only your number can text it.** Everybody you verify on the line can call it, so verify only yourself.
+- **A yes comes by text.** Before it sends, pays or deletes, it texts your number and waits, also during a call. A voice isn't enough. "Stop" always works.
+- **The Mac has to be on and unlocked.** Fastdive keeps its screen awake while the line is on.
+- **Whoever sits at the Mac goes first.** A key or a grab of the mouse stops it, and it tells you so.
+- **It answers with words.** To get a file, ask it to email the file to you.
+- On a shared line, a call lasts up to five minutes. What isn't done by then arrives as a text.
+
 ## Choose what it thinks with
 
 <p>
@@ -105,6 +127,7 @@ Change it in the menu, under **Thinks With**. Claude Code counts toward your Cla
 | Microphone | Picks one. **Automatic** prefers the one in your Mac. |
 | Only Show Me How | It points, and you press. |
 | Ask Before Every Action | It asks before each step, not only the risky ones. |
+| Answer My Phone Line | Turns your line on or off, once you have one. |
 
 ## If something doesn't work
 
@@ -118,13 +141,14 @@ The first line of the menu says what state Fastdive is in.
 | A permission is on, but it still asks | Remove Fastdive from that list in System Settings with the minus button, then allow it again. |
 | "Claude Code is signed out" | Run `claude auth login` in Terminal. |
 | It answers, but you hear nothing | Turn up the sound, and check **Speak Its Answers**. |
+| It doesn't answer your line | Open **Phone Line…** in the menu. It says what's wrong. Check that the Mac is unlocked. |
 | Its voice sounds flat | Download a better one in System Settings, under Accessibility. Fastdive takes the best one it finds. |
 
 Still stuck? [Open an issue](https://github.com/velofy/fastdive/issues) and say what the first line of the menu shows.
 
 ## What it won't do without you
 
-- It asks before it sends, posts, pays, orders, deletes or discards, and before Return in a chat or a terminal. Only a click says yes.
+- It asks before it sends, posts, pays, orders, deletes or discards, and before Return in a chat or a terminal. At the Mac, only a click says yes. On your phone line, only a text from your number does.
 - It never types into a password field and never answers a permission question of macOS.
 - It leaves password managers out of the picture and out of the list.
 
@@ -134,8 +158,9 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 - **Your voice** becomes text on the Mac itself. The sound goes nowhere and isn't kept. Words that aren't for Fastdive are forgotten on the spot. It can be wrong about which those are, and **Only When I Say "Fastdive"** makes it strict.
 - **Your screen** goes to what you chose to think with, when you ask and after each step: a picture, and the names of the controls in the front window. That can begin in the short silence before Fastdive is sure that you're done. With a free Google key, Google may use it to improve its products, and people there may read it.
+- **Your phone line**, if you set one up, takes your texts and calls through Chert, and the sound of a call through LiveKit. Your words are still recognized on the Mac.
 - **The ear closes** while the screen is locked or asleep. macOS shows its orange dot for as long as it's open.
-- **Velofy gets nothing.** Fastdive writes no pictures, words or history to disk, and Claude Code runs with its session files off.
+- **Velofy gets nothing.** Fastdive writes no pictures, words or history to disk (with a phone line, only the IDs of the texts it has read), and Claude Code runs with its session files off.
 
 ## Build it
 
