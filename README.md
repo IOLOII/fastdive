@@ -42,8 +42,8 @@ Install Fastdive on this Mac and get it running. It's a free, open source voice 
 
 1. Check that this Mac has Apple silicon and macOS 26 or later. If not, stop and tell me.
 2. In a new temporary folder, download Fastdive-mac.dmg and SHA256SUMS from https://github.com/velofy/fastdive/releases/latest/download/ and run "shasum -a 256 -c SHA256SUMS". Stop if the check fails.
-3. If Fastdive is running, quit it. Open the disk image, copy Fastdive.app to /Applications and eject the image.
-4. Run "claude auth status". If I'm not signed in, ask me to run "claude auth login" myself.
+3. If Fastdive is running, quit it. Open the disk image, copy Fastdive.app to /Applications in place of any older copy, eject the image and delete the temporary folder.
+4. Run "claude auth status" without showing my account details. If I'm not signed in, ask me to run "claude auth login" myself.
 5. Tell me that Apple hasn't notarised Fastdive, and ask me before you open it.
 6. Open it. Its setup window asks for the microphone, Accessibility and Screen Recording. Ask me to allow all three myself, and to reopen Fastdive after Screen Recording. Don't change privacy settings for me.
 7. When it runs, tell me to say: "Fastdive, what is this?"
