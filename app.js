@@ -208,13 +208,14 @@ async function stop() {
 addEventListener('keydown', e => { if (e.key === 'Escape') stop() })
 addEventListener('pointerdown', e => { if (!e.target.closest('[data-ask], [data-copy]')) stop() })
 
-// The prompt for Claude Code. The mascot says what to do with it.
+// The line for Terminal and the prompt for Claude Code. The mascot says what to do with them.
 
 for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', async () => {
-  const label = $('span', b), prompt = $('#prompt')
+  const label = $('span', b), prompt = $(b.dataset.copy)
+  b.name ||= label.textContent
   const copied = await navigator.clipboard.writeText(prompt.textContent).then(() => true, () => false)
   if (!copied) {
-    // Without the clipboard, the prompt is marked, ready for Command-C.
+    // Without the clipboard, it is marked, ready for Command-C.
     getSelection().selectAllChildren(prompt)
     prompt.scrollIntoView({ block: 'center' })
   }
@@ -222,8 +223,8 @@ for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('cl
   label.textContent = copied ? 'Copied' : 'Press Command-C'
   b.classList.add('done')
   clearTimeout(b.timer)
-  b.timer = setTimeout(() => { label.textContent = 'Copy the prompt'; b.classList.remove('done') }, 3200)
-  if (copied) tell(b, 'Paste it into Claude Code.')
+  b.timer = setTimeout(() => { label.textContent = b.name; b.classList.remove('done') }, 3200)
+  if (copied) tell(b, b.dataset.then)
 })
 
 /** The mascot comes to `el` and says something. */

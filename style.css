@@ -54,6 +54,8 @@ html:not(.js) .needs-js { display: none !important; }
 .hero { position: relative; z-index: var(--z-raised); align-self: center; display: grid; justify-items: start; gap: var(--space-lg); padding-block: var(--space-lg) var(--space-2xl); pointer-events: none; }
 .hero > * > *, .hero > .asks { pointer-events: auto; }
 .hero .lead { margin-bottom: var(--space-xs); }
+.line { max-width: 100%; }
+.line code, .ways code { display: block; width: fit-content; max-width: 100%; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-inner); background: var(--color-paper-2); font: 400 0.9375rem/1.5 var(--font-code); overflow-wrap: anywhere; user-select: all; }
 .hero > .small { max-width: 46ch; margin-top: calc(var(--space-xs) * -1); }
 .asks { display: flex; flex-wrap: wrap; gap: var(--space-xs); max-width: 660px; margin-top: var(--space-lg); }
 .asks p { flex-basis: 100%; }
@@ -129,6 +131,12 @@ html:not(.js) .needs-js { display: none !important; }
 .get h2 { font-size: var(--text-display); line-height: 0.98; max-width: 9ch; }
 .get .quiet { background: var(--color-paper); }
 .go { display: grid; justify-items: start; gap: var(--space-md); }
+.ways { grid-column: 1 / -1; display: grid; }
+.ways > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: var(--space-xs) var(--space-xl); padding-block: var(--space-md); border-top: var(--rule-hair) solid var(--color-paper-3); }
+.ways dt { font-weight: 600; }
+.ways dd { display: grid; gap: var(--space-xs); margin: 0; }
+.ways code { background: var(--color-paper); }
+.ways p { max-width: 62ch; color: var(--color-muted); }
 .get ol { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xl); }
 .get li { display: grid; align-content: start; gap: var(--space-xs); padding-top: var(--space-md); border-top: var(--rule-hair) solid var(--color-paper-3); }
 .get li p { max-width: 38ch; color: var(--color-muted); }
@@ -186,7 +194,7 @@ html:not(.js) .needs-js { display: none !important; }
   :root { --gutter: 20px; --section-gap: 80px; }
   .top nav { gap: var(--space-md); }
   .top nav a[href^="#"] { display: none; }
-  .lists, .where dl, .get ol, .said dl { grid-template-columns: minmax(0, 1fr); }
+  .ways > div, .lists, .where dl, .get ol, .said dl { grid-template-columns: minmax(0, 1fr); }
   .btn.big { padding: 0 var(--space-lg); font-size: 1.25rem; }
   .stop { gap: var(--space-lg); }
   .stop kbd { width: 76px; border-radius: 14px; font-size: 1.0625rem; }

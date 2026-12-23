@@ -40,9 +40,10 @@
   <main id="main" class="hero wrap">
     <h1>Talk to your Mac and <span>watch it&nbsp;work</span></h1>
     <p class="lead">It’s always listening, sees your screen, talks back and does the&nbsp;work.</p>
-    <p class="actions"><a class="btn" href="https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg"><svg width="22" height="22" aria-hidden="true" focusable="false"><use href="#mac"/></svg>Download for Mac</a>
-      <button type="button" class="btn quiet needs-js" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy the prompt</span></button></p>
-    <p class="small">Free, for macOS 26 or later on Apple silicon. Paste the prompt into Claude Code, and it installs Fastdive for you.</p>
+    <p class="line"><code id="line">curl -fsSL https://fastdive.velofy.co/install.sh | sh</code></p>
+    <p class="actions"><button type="button" class="btn needs-js" data-copy="#line" data-then="Paste it into Terminal."><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy to install</span></button>
+      <button type="button" class="btn quiet needs-js" data-copy="#prompt" data-then="Paste it into Claude Code."><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy the prompt</span></button></p>
+    <p class="small">Free, for macOS 26 or later on Apple silicon. Paste the line into Terminal, or the prompt into Claude Code.</p>
     <div class="asks needs-js" role="group" aria-label="Try it on this page">
       <p class="small">Try it on this page</p>
       <button type="button" data-ask="lights">“Turn off the lights”</button>
@@ -140,11 +141,16 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
 <section class="get" id="download" aria-labelledby="h-get"><div class="wrap">
   <h2 id="h-get">Ready when you&nbsp;are</h2>
   <div class="go">
-    <a class="btn big" id="download-button" href="https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg"><svg width="26" height="26" aria-hidden="true" focusable="false"><use href="#mac"/></svg>Download for Mac</a>
-    <p class="small">1.6 MB, for macOS 26 or later on Apple silicon.</p>
+    <button type="button" class="btn big needs-js" id="download-button" data-copy="#line" data-then="Paste it into Terminal."><svg width="26" height="26" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy to install</span></button>
+    <p class="small">For macOS 26 or later on Apple silicon.</p>
   </div>
+  <dl class="ways">
+    <div><dt>Terminal</dt><dd><code>curl -fsSL https://fastdive.velofy.co/install.sh | sh</code><p>It checks the file and the signature, and opens Fastdive. Run it again to update.</p></dd></div>
+    <div><dt>Homebrew</dt><dd><code>brew install --cask velofy/tap/fastdive</code></dd></div>
+    <div><dt>Disk image</dt><dd><a href="https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg">Download Fastdive-mac.dmg</a><p>Apple hasn’t notarised Fastdive, so macOS warns you about a copy from the browser. Click Done, then choose Open Anyway in System Settings, under Privacy &amp; Security.</p></dd></div>
+  </dl>
   <ol>
-    <li><h3>Open it</h3><p>Drag it to Applications. Apple hasn’t notarised it, so the first time, choose Open Anyway in System Settings, under Privacy &amp; Security.</p></li>
+    <li><h3>Install it</h3><p>Paste the line into Terminal and press Return. Fastdive opens by itself.</p></li>
     <li><h3>Let it in</h3><p>It finds your Claude Code, or takes your key. Allow the microphone, Accessibility and Screen Recording.</p></li>
     <li><h3>Say it</h3><p>“Fastdive, open my notes.” It’s always listening, until you turn that off in the menu.</p></li>
   </ol>
@@ -152,17 +158,16 @@ pub fn live(asked: u64, now: u64, stopped: bool) -&gt; bool
     <div>
       <h3 id="h-prompt">Or let Claude Code do it</h3>
       <p>Paste this into Claude Code. It checks your Mac and the download, puts Fastdive in Applications and tells you what to allow.</p>
-      <button type="button" class="btn quiet needs-js" data-copy><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy the prompt</span></button>
+      <button type="button" class="btn quiet needs-js" data-copy="#prompt" data-then="Paste it into Claude Code."><svg width="20" height="20" aria-hidden="true" focusable="false"><use href="#copy"/></svg><span>Copy the prompt</span></button>
     </div>
     <pre id="prompt" tabindex="0" aria-labelledby="h-prompt"><code>Install Fastdive on this Mac and get it running. It's a free, open source voice companion that works through my Claude Code: https://github.com/velofy/fastdive
 
 1. Check that this Mac has Apple silicon and macOS 26 or later. If not, stop and tell me.
-2. In a new temporary folder, download Fastdive-mac.dmg and SHA256SUMS from https://github.com/velofy/fastdive/releases/latest/download/ and run "shasum -a 256 -c SHA256SUMS". Stop if the check fails.
-3. If Fastdive is running, quit it. Open the disk image, copy Fastdive.app to /Applications in place of any older copy, eject the image and delete the temporary folder.
+2. Read https://fastdive.velofy.co/install.sh. It downloads the newest release from GitHub, checks its checksum and signature, and puts Fastdive in Applications. Tell me that Apple hasn't notarised Fastdive, and ask me before you go on.
+3. Run it without opening the app yet: curl -fsSL https://fastdive.velofy.co/install.sh | FASTDIVE_QUIET=1 sh
 4. Run "claude auth status" without showing my account details. If I'm not signed in, ask me to run "claude auth login" myself.
-5. Tell me that Apple hasn't notarised Fastdive, and ask me before you open it.
-6. Open it. Its setup window asks for the microphone, Accessibility and Screen Recording. Ask me to allow all three myself, and to reopen Fastdive after Screen Recording. Don't change privacy settings for me.
-7. When it runs, tell me to say: "Fastdive, what is this?"</code></pre>
+5. Open Fastdive. Its setup window asks for the microphone, Accessibility and Screen Recording. Ask me to allow all three myself, and to reopen Fastdive after Screen Recording. Don't change privacy settings for me.
+6. When it runs, tell me to say: "Fastdive, what is this?"</code></pre>
   </div>
 </div></section>
 
