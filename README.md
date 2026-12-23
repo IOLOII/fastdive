@@ -24,7 +24,7 @@ Its colour tells what it does: blue listens, violet thinks, orange works, amber 
 In the menu:
 
 - **Always Listen** keeps the ear open. Off, it listens when you press **Control-Option-D** or choose Talk to Fastdive. You can also hold the keys while you talk.
-- **Only When I Say “Fastdive”** is for rooms with other people. Without it, a sentence that sounds like a request is enough.
+- **Only When I Say “Fastdive”** is for rooms with other people. Then all but "stop" needs its name, also the answer to its question. Without it, a sentence that sounds like a request is enough.
 - **Speak Its Answers** turns the voice off. It is silent by itself while you are in a call or the sound is muted. It takes the best voice on your Mac. macOS has much better ones to download, in System Settings under Accessibility.
 - **Thinks With** changes between Claude Code, the Claude API and Google Gemini.
 

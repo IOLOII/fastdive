@@ -1,4 +1,5 @@
 //! Requests so plain that no model is needed. They run at once.
+use crate::name;
 use crate::step::{self, Step, Verb};
 
 /// The step for `ask`, if it is one of these. `apps` are the names of the installed apps.
@@ -91,7 +92,11 @@ pub fn is_wipe(ask: &str) -> bool {
 
 /// Words that mean stop, in the languages that the guard knows.
 pub fn is_stop(ask: &str) -> bool {
-    let plain = ask.trim().trim_end_matches(|c: char| matches!(c, '.' | '!')).to_lowercase();
+    // "Okay stop", "stop now please", "stop stop stop".
+    let mut words = name::words(ask);
+    words.retain(|w| !matches!(w.as_str(), "please" | "now" | "ok" | "okay" | "hey" | "no" | "wait" | "just" | "yaar" | "bhai" | "arre"));
+    words.dedup();
+    let plain = words.join(" ");
     matches!(plain.as_str(), "stop" | "cancel" | "never mind" | "nevermind" | "stop it" | "halt" | "停" | "停止" | "やめて" | "멈춰" | "para" | "stopp" | "arrête"
         | "ruko" | "ruk jao" | "ruk ja" | "bas" | "bas karo" | "band karo" | "rehne do")
 }

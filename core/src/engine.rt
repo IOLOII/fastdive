@@ -221,8 +221,12 @@ impl Engine {
         match v.get("type").str() {
             "start" => self.spawn(),
             "closed" => self.closed(v.get("why").str()),
-            "fresh" => self.fresh(),
+            "fresh" => {
+                self.forget();
+                self.fresh();
+            }
             "rest" => {
+                self.forget();
                 self.rest();
             }
             "apps" => self.apps = v.get("names").list().iter().map(|n| String::from(n.str())).collect(),
@@ -283,6 +287,13 @@ impl Engine {
             self.waiting = false;
             self.doing = Doing::Nothing;
             self.tell("offline", json::object().text("why", &words::clip(why, 200)));
+        }
+    }
+
+    /// The next conversation is a new one, so what is left to say about this one goes.
+    fn forget(&mut self) {
+        if !self.active && !self.waiting {
+            self.notes.clear();
         }
     }
 
@@ -1120,6 +1131,8 @@ impl Engine {
         if !ok && (lower.contains("/login") || lower.contains("authenticat") || lower.contains("oauth")) {
             self.finish(false, "Claude Code needs you to sign in.");
             self.tell("signin", json::object());
+            // Only a new session knows about the new sign-in.
+            self.rest();
             return;
         }
         let said = if text.is_empty() { self.said.clone() } else { String::from(text) };

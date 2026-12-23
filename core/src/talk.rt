@@ -1,6 +1,6 @@
 //! How a conversation goes: what it says aloud and when, when the person is done, and whose
 //! words the microphone caught.
-use crate::name;
+use crate::{name, quick};
 
 /// A first clause shorter than this is not worth a breath of its own, in bytes.
 const CLAUSE: usize = 14;
@@ -123,10 +123,11 @@ pub fn nod(text: &str) -> Nod {
 pub fn is_hush(text: &str) -> bool {
     let words = name::words(text);
     let not = words.iter().any(|w| matches!(w.as_str(), "don" | "dont" | "not" | "never" | "mat"));
-    match words.last() {
+    let ends = match words.last() {
         Some(last) => !not && words.len() < 5 && matches!(last.as_str(), "stop" | "ruko" | "ruk" | "bas" | "chup" | "quiet" | "enough" | "shush" | "रुको" | "बस" | "चुप"),
         None => false,
-    }
+    };
+    ends || quick::is_stop(text)
 }
 
 /// Where the person's own words start in `heard`, when the microphone first caught the end of

@@ -45,6 +45,8 @@ final class Voice {
     @ObservationIgnored private var names: [String] = []
     @ObservationIgnored private var ear: Ear?
     @ObservationIgnored private var now: Utterance?
+    /// The one before it, whose last words are still on their way.
+    @ObservationIgnored private var last: Utterance?
     /// The microphones that gave nothing since the last good one.
     @ObservationIgnored private var dead: [String] = []
     @ObservationIgnored private var using: String?
@@ -122,6 +124,7 @@ final class Voice {
         ear.onLevel = { [weak self] in self?.hear($0, $1) }
         ear.onDead = { [weak self] in self?.next() }
         self.ear = ear
+        problem = nil
         open = true
         choose()
     }
@@ -138,6 +141,7 @@ final class Voice {
 
     /// Takes the best microphone, unless it is in use already.
     func choose() {
+        guard open else { return }
         dead = []
         guard let best = Microphone.order.first else { return next() }
         if best.uniqueID != using { use(best) }
@@ -180,7 +184,7 @@ final class Voice {
     /// The person says that this is the end.
     func finish() {
         guard let u = now else { return }
-        now = nil
+        (now, last) = (nil, u)
         (live, level) = (false, 0)
         ear?.end()
         if let sure = u.sure {
@@ -199,7 +203,8 @@ final class Voice {
         asked = nil
         ear?.end()
         now?.drop()
-        now = nil
+        last?.drop()
+        (now, last) = (nil, nil)
         (live, level) = (false, 0)
     }
 

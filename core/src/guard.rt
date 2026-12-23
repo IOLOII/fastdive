@@ -49,6 +49,8 @@ pub struct Here {
     pub focus: Option<Named>,
     /// The control under the point that the step goes to.
     pub hit: Option<Named>,
+    /// The button that Return presses in this window.
+    pub enter: Option<Named>,
 }
 
 impl Here {
@@ -60,6 +62,7 @@ impl Here {
             locked: v.get("locked").is_true(),
             focus: Named::read(v.get("focus")),
             hit: Named::read(v.get("hit")),
+            enter: Named::read(v.get("enter")),
         }
     }
 }
@@ -104,7 +107,7 @@ const SEND: &[&str] = &[
     "senden", "veröffentlichen", "abschicken", "전송", "보내기", "게시", "enviar", "publicar", "envoyer", "publier", "soumettre",
 ];
 const PAY: &[&str] = &[
-    "pay", "buy", "purchase", "checkout", "check out", "place order", "order now", "transfer", "subscribe", "renew", "donate",
+    "pay", "buy", "purchase", "checkout", "check out", "place order", "place your order", "complete order", "complete your order", "confirm order", "confirm your order", "confirm payment", "order now", "transfer", "subscribe", "renew", "donate",
     "支付", "付款", "结算", "下单", "转账", "购买", "訂閱", "结账", "結帳", "轉帳", "購入", "支払", "決済", "送金", "注文確定",
     "bezahlen", "kaufen", "überweisen", "kostenpflichtig", "결제", "구매", "송금", "주문", "pagar", "comprar", "transferir",
     "payer", "acheter", "commander",
@@ -179,7 +182,7 @@ fn rules(step: &Step, listed: &Named, to: &str, here: &Here, typed: &str) -> Wei
         Verb::Hover | Verb::Scroll | Verb::Wait => Weight::plain(LOOK),
         Verb::OpenApp | Verb::OpenUrl => Weight::plain(WORK),
         Verb::Type => {
-            let sends = step.text.contains('\n');
+            let sends = step.text.contains(|c: char| matches!(c, '\n' | '\r'));
             let all = format!("{}{}", typed, step.text);
             if terminal && sends {
                 Weight::grave("Run this in the terminal?", &all)
@@ -215,7 +218,20 @@ fn press(listed: &Named, here: &Here) -> Weight {
 
 /// The name of a field, a row or a checkbox says what it holds, not what a click does.
 fn control(c: &Named) -> Weight {
-    if matches!(c.role, "field" | "row" | "slider" | "checkbox" | "option" | "tab") { Weight::plain(WORK) } else { named(&c.name, &c.name) }
+    match c.role {
+        "field" | "row" | "slider" | "checkbox" | "option" | "tab" => Weight::plain(WORK),
+        // "Delete these 3 messages forever" is still a command on a button.
+        "button" => command(&c.name, &c.name, 10),
+        _ => named(&c.name, &c.name),
+    }
+}
+
+/// A key that presses the button with the focus, or the one that waits for Return.
+fn pressed(button: &Option<Named>) -> Weight {
+    match button {
+        Some(b) if b.role == "button" => control(b),
+        _ => Weight::plain(WORK),
+    }
 }
 
 fn key(k: &Keys, here: &Here, terminal: bool, typed: &str) -> Weight {
@@ -225,14 +241,24 @@ fn key(k: &Keys, here: &Here, terminal: bool, typed: &str) -> Weight {
         "delete" if k.cmd && here.bundle.as_str() == "com.apple.finder" => Weight::grave("Move this to the Bin?", &here.window),
         "q" | "w" if k.cmd && terminal => Weight::grave("Close the terminal? What runs in it will stop.", &here.window),
         "c" | "d" if k.ctrl && terminal => Weight::grave("Stop what runs in the terminal?", &here.window),
+        "d" if k.cmd && k.shift && here.bundle.as_str() == "com.apple.mail" => Weight::grave("Send this?", &here.window),
+        "space" => pressed(&here.focus),
+        "return" => {
+            let w = pressed(&here.focus);
+            if w.risk == GRAVE { w } else { pressed(&here.enter) }
+        }
         _ => Weight::plain(WORK),
     }
 }
 
 /// A control's name says what it does. A long name is a title or a sentence, not a command.
 fn named(name: &str, detail: &str) -> Weight {
+    command(name, detail, 4)
+}
+
+fn command(name: &str, detail: &str, most: usize) -> Weight {
     let lower = name.to_lowercase();
-    if words::count(&lower) > 4 {
+    if words::count(&lower) > most {
         return Weight::plain(WORK);
     }
     if words::has_any(&lower, PAY) {

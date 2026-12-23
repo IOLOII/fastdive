@@ -198,13 +198,17 @@ public final class Eyes: @unchecked Sendable {
     public func here(app: NSRunningApplication?, node: Int?, point: CGPoint?) -> [String: Any] {
         guard let app else { return ["app": "", "bundle": ""] }
         let element = AX.app(app.processIdentifier)
-        let display = display
+        let display = display, window = AX.window(of: element)
         var out: [String: Any] = [
             "app": app.localizedName ?? "", "bundle": app.bundleIdentifier ?? "",
-            "window": AX.window(of: element).map { AX.text($0, kAXTitleAttribute) } ?? "",
+            "window": window.map { AX.text($0, kAXTitleAttribute) } ?? "",
             "locked": IsSecureEventInputEnabled(),
         ]
-        if let focus = AX.element(element, kAXFocusedUIElementAttribute) { out["focus"] = Self.named(focus) }
+        let focus = AX.element(element, kAXFocusedUIElementAttribute)
+        if let focus { out["focus"] = Self.named(focus) }
+        // Return presses this button of a dialog, or of a sheet on the window.
+        let dialog = focus.flatMap { AX.element($0, kAXTopLevelUIElementAttribute) } ?? window
+        if let enter = dialog.flatMap({ AX.element($0, kAXDefaultButtonAttribute) }) { out["enter"] = Self.named(enter) }
         var spot = point.map { CGPoint(x: $0.x + display.minX, y: $0.y + display.minY) }
         let target = node.flatMap { node in lock.withLock { nodes.indices.contains(node) ? nodes[node] : nil } }
         if let target {

@@ -22,10 +22,14 @@ public final class Hands: @unchecked Sendable {
     private struct Stopped: Error {}
     private struct Failure: Error { let why: String }
 
-    /// Runs a step. The answer is nil when it worked, or the reason why not.
-    public func run(_ step: Command, on display: CGRect, front: NSRunningApplication?) async -> String? {
-        let mine = lock.withLock { turn }
-        let check = { [self] in if lock.withLock({ turn }) != mine { throw Stopped() } }
+    /// Every `halt` begins a new turn.
+    public var now: Int { lock.withLock { turn } }
+
+    /// Runs a step that was asked for in `turn`. The answer is nil when it worked, or the reason
+    /// why not.
+    public func run(_ step: Command, on display: CGRect, front: NSRunningApplication?, turn mine: Int) async -> String? {
+        let check = { [self] in if now != mine { throw Stopped() } }
+        guard now == mine else { return "it was stopped" }
         switch step.verb {
         case "open_app": return await apps.open(step.text ?? "")
         case "open_url": return await apps.open(url: step.text ?? "", front: front)
@@ -34,6 +38,7 @@ public final class Hands: @unchecked Sendable {
         return await withCheckedContinuation { done in
             queue.async { [self] in
                 do {
+                    try check()
                     try perform(step, display, front, check)
                     done.resume(returning: nil)
                 } catch let failure as Failure {

@@ -45,6 +45,8 @@ pub fn run() -> Vec<&'static str> {
     check(long_jobs_say_so(), "long jobs say so");
     check(a_guess_saves_time_and_shows_nothing(), "a guess saves time and shows nothing");
     check(clicks_stay_on_the_screen(), "clicks stay on the screen");
+    check(a_key_can_press_a_button(), "a key can press a button");
+    check(a_new_sign_in_needs_a_new_session(), "a new sign-in needs a new session");
     check(sending_asks_first(), "sending asks first");
     check(a_checkbox_sends_nothing(), "a checkbox sends nothing");
     check(numbers_last(), "numbers last");
@@ -125,7 +127,8 @@ fn plain_requests_need_no_model() -> bool {
         && is("go to velofy.co", Verb::OpenUrl, "https://velofy.co") && is("scroll down", Verb::Scroll, "")
         && quick::read("open safari and go to velofy.co", &apps).is_none() && quick::read("open the last mail", &apps).is_none()
         && quick::is_lesson("Show me how to add a folder") && quick::is_lesson("Where do I turn on dark mode?") && !quick::is_lesson("Show the sidebar")
-        && quick::is_stop("Stop!") && !quick::is_stop("stop the timer")
+        && ["Stop!", "stop stop stop", "please stop", "Okay, stop.", "stop now", "Stop it, please", "no no stop"].iter().all(|s| quick::is_stop(s))
+        && !["stop the timer", "no", "wait", "okay", ""].iter().any(|s| quick::is_stop(s))
         && quick::is_objection("No, the small one") && quick::is_objection("wait") && quick::is_objection("nahi yaar") && !quick::is_objection("now save it")
         && !quick::is_objection("note this") && quick::is_stop("Ruko.") && !quick::is_stop("ruko mat")
 }
@@ -153,7 +156,7 @@ fn a_pause_is_not_always_the_end() -> bool {
 fn nods_and_hushes_are_heard() -> bool {
     ["Hmm.", "uh", "oh wow"].iter().all(|s| talk::nod(s) == Nod::Hum) && ["Okay.", "uh huh", "haan theek hai", "Got it", "oh nice", "yes"].iter().all(|s| talk::nod(s) == Nod::Yes)
         && ["", "okay open it", "no", "haan bhej do", "that is good to know, thanks"].iter().all(|s| talk::nod(s) == Nod::No)
-        && ["Stop.", "design stop", "ruko", "ok bas", "that is enough", "रुको।"].iter().all(|s| talk::is_hush(s))
+        && ["Stop.", "stop now", "design stop", "ruko", "ok bas", "that is enough", "रुको।"].iter().all(|s| talk::is_hush(s))
         && !["don’t stop", "stop the timer", "ruko mat", "", "tell me where the next bus will stop"].iter().any(|s| talk::is_hush(s))
 }
 
@@ -515,6 +518,35 @@ fn clicks_stay_on_the_screen() -> bool {
 
 const FIELD: &str = ",\"focus\":{\"r\":\"AXTextArea\",\"n\":\"Message\"}";
 const CHAT: &str = "\"app\":\"Slack\",\"bundle\":\"com.tinyspeck.slackmacgap\",\"window\":\"general\"";
+
+/// Return and the space bar press buttons too, and the button can have a long name.
+fn a_key_can_press_a_button() -> bool {
+    let asks = |step: &str, app: &str, more: &str| {
+        let mut p = Play::new("go on", "");
+        p.screen(NOTES, NODES);
+        p.call("act", &format!("{{\"steps\":[{}]}}", step));
+        p.here(app, more);
+        p.times("ask") == 1 && p.times("step") == 0
+    };
+    let key = |k: &str, app: &str, more: &str| asks(&format!("{{\"do\":\"key\",\"text\":\"{}\"}}", k), app, more);
+    let click = |name: &str| asks("{\"do\":\"click\",\"id\":1}", NOTES, &format!(",\"hit\":{{\"r\":\"AXButton\",\"n\":\"{}\"}}", name));
+    let send = ",\"focus\":{\"r\":\"AXButton\",\"n\":\"Send\"}";
+    let dialog = ",\"focus\":{\"r\":\"AXTextField\",\"n\":\"Name\"},\"enter\":{\"r\":\"AXButton\",\"n\":\"Delete\"}";
+    let mail = "\"app\":\"Mail\",\"bundle\":\"com.apple.mail\",\"window\":\"Hello\"";
+    let terminal = "\"app\":\"Terminal\",\"bundle\":\"com.apple.Terminal\",\"window\":\"zsh\"";
+    key("return", NOTES, send) && key("space", NOTES, send) && key("return", NOTES, dialog) && !key("space", NOTES, dialog) && !key("return", NOTES, "")
+        && key("cmd+shift+d", mail, "") && !key("cmd+shift+d", NOTES, "") && asks("{\"do\":\"type\",\"text\":\"rm -rf x\\r\"}", terminal, "")
+        && click("Delete these 3 messages forever") && click("Pay $49.99 with Apple Pay") && click("Place your order") && !click("Show older messages")
+}
+
+fn a_new_sign_in_needs_a_new_session() -> bool {
+    let mut p = Play::new("hello", "");
+    p.screen(NOTES, NODES);
+    p.line("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Please run /login\"}");
+    let told = p.times("signin") == 1 && p.times("kill") == 1 && p.times("spawn") == 1;
+    p.event("{\"type\":\"start\"}");
+    told && p.times("spawn") == 2
+}
 
 fn sending_asks_first() -> bool {
     let mut p = Play::new("say hi", "");

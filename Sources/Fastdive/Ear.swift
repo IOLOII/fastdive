@@ -48,6 +48,8 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     private var voice = 0.0
     private var zeros = 0.0
     private var alive = false
+    /// When the last sound came.
+    private var came = 0.0
     private var peak = (level: 0.0, loud: false, seconds: 0.0)
 
     init(format: AVAudioFormat, echo: Echo) {
@@ -70,7 +72,18 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
             (room, voice, zeros, alive) = (-45, 0, 0, false)
             self.session = session
             session.startRunning()
-            if !session.isRunning { tell { $0.onDead?() } }
+            came = CACurrentMediaTime()
+            if session.isRunning { mind(session) } else { tell { $0.onDead?() } }
+        }
+    }
+
+    /// A microphone can stop without a word, so somebody has to notice.
+    private func mind(_ session: AVCaptureSession) {
+        queue.asyncAfter(deadline: .now() + 2) { [weak self, weak session] in
+            guard let self, let session, self.session === session else { return }
+            guard CACurrentMediaTime() - came > 3 else { return mind(session) }
+            shut()
+            tell { $0.onDead?() }
         }
     }
 
@@ -131,6 +144,7 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        came = CACurrentMediaTime()
         let count = AVAudioFrameCount(sample.numSamples)
         guard count > 0, session != nil, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { return }
         buffer.frameLength = count

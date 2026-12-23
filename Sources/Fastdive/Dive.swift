@@ -30,6 +30,7 @@ final class Dive {
     var always = UserDefaults.standard.object(forKey: "always") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(always, forKey: "always")
+            if !always { talking = .distantPast }
             tend()
         }
     }
@@ -37,7 +38,10 @@ final class Dive {
     var aloud = UserDefaults.standard.object(forKey: "aloud") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(aloud, forKey: "aloud")
-            if !aloud { quieten() }
+            guard !aloud else { return }
+            let rest = closing
+            quieten()
+            rest?()
         }
     }
     /// Waits for its name before it does a thing.
@@ -95,8 +99,10 @@ final class Dive {
     @ObservationIgnored private var guessed = false
     /// When it began to wait for words, and what it said while it waits.
     @ObservationIgnored private var waiting = (since: Date.distantPast, hint: "")
-    /// The screen is locked or asleep.
-    @ObservationIgnored private var away = false
+    /// Nobody is there: the screen is locked or asleep.
+    @ObservationIgnored private var locked = false
+    @ObservationIgnored private var asleep = false
+    private var away: Bool { locked || asleep }
 
     init() {
         mouth = Mouth(voice.echo)
@@ -141,13 +147,13 @@ final class Dive {
         }
         // Nobody is there while the screen is locked or asleep, so the ear closes.
         let lock = DistributedNotificationCenter.default()
-        for (name, from, gone) in [
-            (NSWorkspace.screensDidSleepNotification, center, true), (NSWorkspace.screensDidWakeNotification, center, false),
-            (Notification.Name("com.apple.screenIsLocked"), lock as NotificationCenter, true), (Notification.Name("com.apple.screenIsUnlocked"), lock, false),
-        ] {
+        for (name, from, what, now) in [
+            (NSWorkspace.screensDidSleepNotification, center, \Dive.asleep, true), (NSWorkspace.screensDidWakeNotification, center, \Dive.asleep, false),
+            (Notification.Name("com.apple.screenIsLocked"), lock as NotificationCenter, \Dive.locked, true), (Notification.Name("com.apple.screenIsUnlocked"), lock, \Dive.locked, false),
+        ] as [(Notification.Name, NotificationCenter, ReferenceWritableKeyPath<Dive, Bool> & Sendable, Bool)] {
             from.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.away = gone
+                    self?[keyPath: what] = now
                     self?.tend()
                 }
             }
@@ -175,7 +181,11 @@ final class Dive {
 
     /// Finds what it thinks with, checks that it can be used, and starts a session.
     func connect() {
-        Task { await voice.prepare() }
+        Task {
+            await voice.prepare()
+            // The ear could not open without a speech model.
+            tend()
+        }
         mouth.prepare()
         if link != .ready { link = .checking }
         let brain = brain
@@ -276,6 +286,7 @@ final class Dive {
         } else if away || (phase == .idle && Date() >= talking) {
             if phase == .listening { leave() }
             voice.stop()
+            mouth.held = false
         }
         onPhase?(phase)
     }
@@ -320,12 +331,13 @@ final class Dive {
     /// Whether the words that are being said now are meant for it.
     private func meant(_ text: String) -> Bool {
         if Name.request(in: text) != nil { return true }
-        if busy, begun || !mouth.busy { return more || (Name.objection(in: text) == .correction && !Room.isShared) }
-        if !formal, !ink.isEmpty, Name.wipes(text) { return true }
+        if formal { return false }
+        if busy, begun || !mouth.busy { return (more || Name.objection(in: text) == .correction) && !Room.isShared }
+        if !ink.isEmpty, Name.wipes(text) { return true }
         // Anything goes while the two are talking, unless others can be heard too. Else it has to
         // sound like a request, and to come from the person and not from a call or a film.
         if mouth.busy || voice.began < talking { return !Room.isShared || Name.asks(text) }
-        return !formal && Name.asks(text) && !Room.isShared
+        return Name.asks(text) && !Room.isShared
     }
 
     /// The person goes on right after a pause, before anything has happened.
@@ -627,10 +639,10 @@ final class Dive {
         (acting, begun) = (true, true)
         watch.mode = .takeover
         words = c.label ?? ""
-        let app = front
+        let app = front, turn = hands.now
         Task {
             watch.moving = true
-            let why = await hands.run(c, on: eyes.display, front: app)
+            let why = await hands.run(c, on: eyes.display, front: app, turn: turn)
             watch.moving = false
             engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])
         }
@@ -654,17 +666,19 @@ final class Dive {
         rest?()
     }
 
-    /// Waits for an answer to a question, or leaves after there was time to read the words.
+    /// Waits for an answer to a question, or leaves after there was time to read the words. When
+    /// others can be heard too, or it has to be called by its name, an answer needs the name.
     private func settle(_ text: String, heard: Bool = false) {
         watch.mode = quiet
-        if mood == .happy, text.hasSuffix("?"), Voice.allowed {
+        if mood == .happy, text.hasSuffix("?"), Voice.allowed, !formal, !Room.isShared {
             attend()
             return wait(for: text)
         }
         let reading = min(max(1.4, Double(text.count) * 0.065 + 1.2), 24)
         // The words come when the pen is done.
         let time = (heard ? 1.6 : reading) + ink.left
-        talking = Date() + max(time, 10)
+        // After "stop" the two are not talking any more.
+        talking = mood == .calm ? .distantPast : Date() + max(time, 10)
         fade(after: time)
     }
 

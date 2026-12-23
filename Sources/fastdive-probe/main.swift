@@ -58,7 +58,7 @@ final class Probe {
         case "step":
             Task {
                 watch.moving = true
-                let why = await hands.run(c, on: eyes.display, front: Eyes.front)
+                let why = await hands.run(c, on: eyes.display, front: Eyes.front, turn: hands.now)
                 watch.moving = false
                 log("\(c.label ?? "")\(why.map { ": \($0)" } ?? "")")
                 engine.event("step", ["n": c.n ?? 0, "ok": why == nil, "why": why ?? ""])
