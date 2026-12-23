@@ -49,7 +49,7 @@ html:not(.js) .needs-js { display: none !important; }
 .top nav { display: flex; align-items: center; gap: var(--space-lg); }
 .top nav a { text-decoration: none; padding-block: var(--space-xs); font-weight: 500; }
 .top nav a:hover { text-decoration: underline; }
-.switch { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; border: 0; border-radius: var(--radius-pill); background: none; cursor: pointer; }
+.switch { display: grid; place-items: center; width: 44px; height: 44px; margin-right: calc(-1 * var(--space-sm)); border: 0; border-radius: var(--radius-pill); background: none; cursor: pointer; }
 .switch:hover { background: var(--color-paper-2); }
 .hero { position: relative; z-index: var(--z-raised); align-self: center; display: grid; justify-items: start; gap: var(--space-lg); padding-block: var(--space-lg) var(--space-2xl); pointer-events: none; }
 .hero > * > *, .hero > .asks { pointer-events: auto; }
