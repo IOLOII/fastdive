@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func showSetup() {
         if setupWindow == nil {
+            NSApp.mainMenu = editing()
             let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Fastdive"
             w.titleVisibility = .hidden
@@ -57,11 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.delegate = self
-            w.contentViewController = NSHostingController(rootView: SetupView(dive: dive, setup: setup) { [unowned self, unowned w] in
+            let view = NSHostingController(rootView: SetupView(dive: dive, setup: setup) { [unowned self, unowned w] in
                 w.close()
                 NSApp.hide(nil)
                 dive.listen()
             })
+            // The window grows and shrinks with the field for a key.
+            view.sizingOptions = .preferredContentSize
+            w.contentViewController = view
             w.setContentSize(w.contentViewController!.view.fittingSize)
             w.center()
             setupWindow = w
@@ -73,15 +77,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func windowWillClose(_ note: Notification) { setup.close() }
 
+    /// This app has no menu bar, but Command-V in a text field works only with such a menu.
+    private func editing() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        return menu
+    }
+
     // MARK: Menus
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let state = switch dive.link {
-        case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Listening for “Fastdive”" : "Listening" : "Connected to Claude Code")
-        case .checking, .starting: "Connecting to Claude Code…"
-        case .missing: "Claude Code is not installed"
-        case .signedOut: "Claude Code is signed out"
+        case .ready: !dive.ready ? "Needs your permission" : dive.voice.problem ?? (dive.voice.open ? dive.formal ? "Listening for “Fastdive”" : "Listening" : "Connected to \(dive.brain.name)")
+        case .checking, .starting: "Connecting to \(dive.brain.name)…"
+        case .missing: dive.brain == .code ? "Claude Code is not installed" : "\(dive.brain.name) needs a key"
+        case .signedOut: dive.brain == .code ? "Claude Code is signed out" : "\(dive.brain.name) does not accept the key"
         case .offline: "Claude Code does not start"
         }
         menu.addItem(withTitle: state, action: nil, keyEquivalent: "")
@@ -96,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if dive.always { add(menu, "Only When I Say “Fastdive”", #selector(formal), on: dive.formal) }
         add(menu, "Speak Its Answers", #selector(aloud), on: dive.aloud)
         menu.addItem(withTitle: "Microphone", action: nil, keyEquivalent: "").submenu = microphones()
+        menu.addItem(withTitle: "Thinks With", action: nil, keyEquivalent: "").submenu = brains()
         menu.addItem(.separator())
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
@@ -127,6 +144,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func microphone(_ item: NSMenuItem) {
         Microphone.chosen = item.representedObject as? String
         dive.voice.choose()
+    }
+
+    private func brains() -> NSMenu {
+        let menu = NSMenu()
+        for brain in Brain.allCases {
+            add(menu, brain.name, #selector(think), on: dive.brain == brain).representedObject = brain
+        }
+        return menu
+    }
+
+    @objc private func think(_ item: NSMenuItem) {
+        guard let brain = item.representedObject as? Brain else { return }
+        setup.think(with: brain)
+        if brain.lacksKey { dive.setUp() }
     }
 
     @objc private func always() { dive.always.toggle() }

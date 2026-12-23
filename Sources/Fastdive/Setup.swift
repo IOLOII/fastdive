@@ -3,7 +3,7 @@ import FastdiveKit
 import Observation
 import SwiftUI
 
-/// Watches the permissions while the setup window is open.
+/// Watches the permissions while the setup window is open, and tries keys.
 @MainActor
 @Observable
 final class Setup {
@@ -11,6 +11,11 @@ final class Setup {
     private(set) var eyes = Rights.eyes
     private(set) var ears = Voice.allowed
     private(set) var askedForEyes = false
+    /// A key while the person pastes it. It is kept only when it works.
+    var key = ""
+    private(set) var trying = false
+    /// What was wrong with the key.
+    private(set) var problem: String?
     @ObservationIgnored private let dive: Dive
     @ObservationIgnored private var timer: Timer?
 
@@ -34,6 +39,33 @@ final class Setup {
         eyes = Rights.eyes
         ears = Voice.allowed
         if dive.link == .missing || dive.link == .signedOut { dive.recheck() }
+    }
+
+    func think(with brain: Brain) {
+        (key, problem) = ("", nil)
+        dive.brain = brain
+    }
+
+    func tryKey() {
+        let (brain, new) = (dive.brain, key.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !trying, !new.isEmpty else { return }
+        (trying, problem) = (true, nil)
+        Task {
+            let wrong = await brain.test(new)
+            trying = false
+            guard brain == dive.brain else { return }
+            problem = wrong ?? (Keychain.own.save(new, as: brain.rawValue) ? nil : "The keychain of this Mac did not take the key.")
+            if problem == nil {
+                key = ""
+                dive.reconnect()
+            }
+        }
+    }
+
+    func removeKey() {
+        problem = nil
+        Keychain.own.remove(dive.brain.rawValue)
+        dive.reconnect()
     }
 
     func allowEyes() {
@@ -62,20 +94,22 @@ final class Setup {
 /// What Fastdive needs before it can work.
 struct SetupView: View {
     let dive: Dive
-    let setup: Setup
+    @Bindable var setup: Setup
     let done: () -> Void
 
     var body: some View {
-        VStack(spacing: 22) {
-            Mascot(dive: dive, height: 96, look: Self.look)
+        VStack(spacing: 18) {
+            Mascot(dive: dive, height: 80, look: Self.look)
             VStack(spacing: 6) {
                 Text("Say it, and it’s done").font(.system(size: 22, weight: .bold, design: .rounded))
-                Text("Fastdive uses your own Claude Code, and needs three permissions.")
+                Text("Choose what Fastdive thinks with, and give it three permissions.")
                     .font(.system(size: 13, design: .rounded))
                     .foregroundStyle(.secondary)
             }
             VStack(spacing: 0) {
-                claude
+                choice
+                Divider()
+                if dive.brain == .code { claude } else { online }
                 Divider()
                 row("Microphone", "To hear its name and what you say. The sound stays on this Mac.", setup.ears) {
                     Button("Allow") { Voice.askToListen() }
@@ -109,6 +143,47 @@ struct SetupView: View {
         return CGPoint(x: (mouse.x - window.midX) / 400, y: (window.maxY - 90 - mouse.y) / 400)
     }
 
+    private var choice: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            title("Thinks with")
+            Picker("Thinks with", selection: Binding { dive.brain } set: { setup.think(with: $0) }) {
+                ForEach(Brain.allCases, id: \.self) { Text($0.name) }
+            }
+            .pickerStyle(.segmented)
+            .buttonSizing(.flexible)
+            .labelsHidden()
+            detail(dive.brain.goes)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+    }
+
+    /// The state of a key, or a field for one.
+    @ViewBuilder private var online: some View {
+        let brain = dive.brain
+        switch dive.link {
+        case .ready:
+            row(brain.name, "Connected, with \(brain.model).", true, stays: true) { Button("Remove Key") { setup.removeKey() } }
+        case .checking, .starting:
+            row(brain.name, "Connecting…", false) { ProgressView().controlSize(.small) }
+        default:
+            let ask = dive.link == .signedOut ? "Your key does not work any more. Paste another one." : "Paste your key. It stays in your keychain."
+            row(brain.name, setup.problem ?? ask, false) {
+                if let page = brain.page { Link("Get a Key", destination: page) }
+            }
+            HStack(spacing: 8) {
+                SecureField("Key", text: $setup.key).onSubmit { setup.tryKey() }
+                if setup.trying {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Connect") { setup.tryKey() }.disabled(setup.key.isEmpty)
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            .padding(EdgeInsets(top: 0, leading: 45, bottom: 14, trailing: 14))
+        }
+    }
+
     @ViewBuilder private var claude: some View {
         switch dive.link {
         case .ready:
@@ -130,20 +205,30 @@ struct SetupView: View {
         }
     }
 
-    private func row(_ title: String, _ detail: String, _ on: Bool, @ViewBuilder action: () -> some View) -> some View {
+    private func title(_ text: String) -> some View {
+        Text(text).font(.system(size: 14, weight: .semibold, design: .rounded))
+    }
+
+    private func detail(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, design: .rounded))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The button goes when the thing is done, unless it stays.
+    private func row(_ name: String, _ more: String, _ on: Bool, stays: Bool = false, @ViewBuilder action: () -> some View) -> some View {
         HStack(spacing: 12) {
             Image(systemName: on ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 19))
                 .foregroundStyle(on ? AnyShapeStyle(.green) : AnyShapeStyle(.tertiary))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 14, weight: .semibold, design: .rounded))
-                Text(detail)
-                    .font(.system(size: 12, design: .rounded))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                title(name)
+                detail(more)
             }
+            .layoutPriority(1)
             Spacer(minLength: 8)
-            if !on { action() }
+            if !on || stays { action().fixedSize() }
         }
         .padding(14)
     }

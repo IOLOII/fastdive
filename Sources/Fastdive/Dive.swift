@@ -44,6 +44,13 @@ final class Dive {
     var formal = UserDefaults.standard.bool(forKey: "formal") { didSet { UserDefaults.standard.set(formal, forKey: "formal") } }
     var show = UserDefaults.standard.bool(forKey: "show") { didSet { UserDefaults.standard.set(show, forKey: "show") } }
     var careful = UserDefaults.standard.bool(forKey: "careful") { didSet { UserDefaults.standard.set(careful, forKey: "careful") } }
+    /// What it thinks with.
+    var brain = UserDefaults.standard.string(forKey: "brain").flatMap(Brain.init) ?? .code {
+        didSet {
+            UserDefaults.standard.set(brain.rawValue, forKey: "brain")
+            if brain != oldValue { reconnect() }
+        }
+    }
 
     @ObservationIgnored var onPhase: ((Phase) -> Void)?
     @ObservationIgnored var onQuestion: ((Question?) -> Void)?
@@ -54,12 +61,13 @@ final class Dive {
     @ObservationIgnored let face = Face()
     @ObservationIgnored let eyes = Eyes()
     @ObservationIgnored private let engine = Engine()
-    @ObservationIgnored private let session = ClaudeSession()
+    @ObservationIgnored private var session: Session?
     @ObservationIgnored private let hands = Hands()
     @ObservationIgnored private let watch = Watch()
-    @ObservationIgnored private var claude: String?
+    /// The path of Claude Code, or a key.
+    @ObservationIgnored private var means: String?
     @ObservationIgnored private var checking = false
-    /// The person wants to talk, and Claude Code is still being looked for.
+    /// The person wants to talk, and the brain is still being looked for.
     @ObservationIgnored private var wanted = false
     /// The last app in front that is not Fastdive.
     @ObservationIgnored private var other: NSRunningApplication?
@@ -90,10 +98,8 @@ final class Dive {
 
     init() {
         mouth = Mouth(voice.echo)
-        engine.onLine = { [unowned self] in session.send($0) }
+        engine.onLine = { [unowned self] in session?.send($0) }
         engine.onCommand = { [unowned self] in run($0) }
-        session.onLine = { [unowned self] in engine.line($0) }
-        session.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
         watch.onStop = { [unowned self] in phase == .listening ? leave() : stop() }
         watch.onEscape = { [unowned self] in
             if phase == .listening { return leave() }
@@ -162,21 +168,24 @@ final class Dive {
         return front == .current ? other : front
     }
 
-    // MARK: Claude Code
+    // MARK: The brain
 
-    /// Finds Claude Code, checks that it is signed in, and starts a session.
+    /// Finds what it thinks with, checks that it can be used, and starts a session.
     func connect() {
         Task { await voice.prepare() }
         mouth.prepare()
         if link != .ready { link = .checking }
+        let brain = brain
         Task {
             let (found, names) = await Task.detached { [hands] in
                 hands.apps.scan()
-                return (ClaudeCode.check(), hands.apps.names)
+                return (brain.check(), hands.apps.names)
             }.value
+            // The person chose another one in the meantime.
+            guard brain == self.brain else { return }
             self.names = names
             engine.event("apps", ["names": names])
-            claude = found.path
+            means = found.means
             switch found.state {
             case .ready:
                 if link != .ready { link = .starting }
@@ -193,19 +202,30 @@ final class Dive {
         }
     }
 
+    /// Lets go of the session, because the brain or its key is another one now.
+    func reconnect() {
+        if phase == .listening { leave() } else { stop() }
+        engine.event("rest")
+        // No session starts before the new one is found, or a key could go to the wrong place.
+        means = nil
+        link = .checking
+        connect()
+    }
+
     /// Looks again, without a sign of it, while the person installs Claude Code or signs in.
     func recheck() {
-        guard !checking else { return }
+        guard brain == .code, !checking else { return }
         checking = true
         Task {
             let found = await Task.detached { ClaudeCode.check() }.value
             checking = false
+            guard brain == .code else { return }
             if found.state == .ready || (found.state == .signedOut) != (link == .signedOut) { connect() }
         }
     }
 
     /// The command that signs in, for Terminal.
-    var signIn: String { "'\(claude ?? "claude")' auth login" }
+    var signIn: String { "'\(means ?? "claude")' auth login" }
 
     /// Starts over with an empty conversation.
     func forget() {
@@ -273,6 +293,7 @@ final class Dive {
         phase = .listening
         watch.mode = .escape
         engine.event("start")
+        session?.wake()
         eyes.wake(front)
         Task { await eyes.prepare() }
     }
@@ -490,10 +511,17 @@ final class Dive {
     private func run(_ c: Command) {
         switch c.do {
         case "spawn":
-            guard let claude else { return }
-            session.start(path: claude, arguments: c.args ?? [], environment: c.env ?? [:])
+            guard let means else { return }
+            let new = brain.session(with: means) { [unowned self] in
+                link = .signedOut
+                if phase != .idle { setUp() }
+            }
+            new.onLine = { [unowned self] in engine.line($0) }
+            new.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
+            session = new
+            new.start(arguments: c.args ?? [], environment: c.env ?? [:])
         case "kill":
-            session.stop()
+            session?.stop()
         case "ready":
             link = .ready
         case "offline":

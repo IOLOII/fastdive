@@ -1,6 +1,6 @@
 # Fastdive
 
-Talk to your Mac and watch it work. Fastdive is a small companion for macOS: a white ball with two eyes. It listens, looks at your screen and does what you said, through the [Claude Code](https://code.claude.com/docs) that you already have.
+Talk to your Mac and watch it work. Fastdive is a small companion for macOS: a white ball with two eyes. It listens, looks at your screen and does what you said, with the [Claude Code](https://code.claude.com/docs) that you already have, or with your own key for the Claude API or Google Gemini.
 
 **[Download for Mac](https://github.com/velofy/fastdive/releases/latest/download/Fastdive-mac.dmg)** · [fastdive.velofy.co](https://fastdive.velofy.co)
 
@@ -9,7 +9,7 @@ It is an open source answer to OpenAI's Skydive, for people who use Claude.
 ## Use it
 
 1. Drag Fastdive to Applications and open it. Apple has not notarised it, so macOS blocks the first start: open System Settings, then Privacy & Security, and choose Open Anyway.
-2. Fastdive finds your Claude Code and connects. If you do not have it, the setup window helps you install it and sign in.
+2. Fastdive finds your Claude Code and connects. If you do not have it, the setup window helps you install it and sign in, or you choose **Claude API** or **Google Gemini** there and paste a key.
 3. Allow the microphone, Accessibility and Screen Recording.
 4. Press **Control-Option-D** and talk. When you stop, it starts. You can also hold the keys while you talk.
 
@@ -31,7 +31,8 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 ## Where things go
 
 - Your voice becomes text on the Mac itself, with Apple's speech model. The sound goes nowhere. Siri and Dictation can stay off.
-- A picture of the screen, the names of the controls in the front window and your words go to Claude through your own Claude Code: when you ask, and after its steps. This counts toward your Claude plan.
+- A picture of the screen, the names of the controls in the front window and your words go to what you chose to think with: when you ask, and after its steps. With Claude Code they go to Anthropic through your own account and count toward your plan. With a key they go straight to Anthropic or to Google, and you pay there for what you use. With a free key, Google may use them to improve its products, and people there may read them.
+- A key is kept in your login keychain. It goes to its own provider and nowhere else. **Remove Key** in the setup window deletes it.
 - Velofy gets nothing. Fastdive writes no pictures, words or history to disk, and Claude Code runs with its session files off. After ten quiet minutes the session ends.
 
 ## How it works
@@ -46,7 +47,7 @@ you speak ─► Voice ─► engine ─► claude (one warm session, Sonnet 5.6
 | --- | --- | --- |
 | Engine | `core/src/*.rt` | Decides everything: reads the screen, talks to Claude Code, weighs each step, asks, stops. Written in [Rattle](https://github.com/anthropics/rattle). |
 | Promises | `core/src/kernel.rt` | Four functions with contracts that the Rattle compiler proves. |
-| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), and the Claude Code session. |
+| Mac parts | `Sources/FastdiveKit` | Eyes (accessibility tree and picture), Hands (pointer, keys, menus), Watch (your takeover), and the session: Claude Code, the Claude API or Gemini. |
 | App | `Sources/Fastdive` | Menu bar, mascot, voice, setup. |
 | Probe | `Sources/fastdive-probe` | Tries the parts from the command line. |
 
@@ -70,6 +71,7 @@ You need macOS 26, the Command Line Tools and Rust.
 ```sh
 scripts/build-app.sh          # dist/Fastdive.app and dist/Fastdive-mac.dmg
 cd core && cargo test         # the engine's checks: whole requests, played from both sides
+swift test                    # the sessions with a key, against a provider that is only played
 tools/rattle.sh check         # the same engine, compiled by Rattle in a container
 tools/rattle.sh prove         # with the proofs
 ```
@@ -78,4 +80,4 @@ tools/rattle.sh prove         # with the proofs
 
 Fastdive began as a rewrite of [Dive Makeup](https://github.com/web-casa/divemakeup) by web-casa, a cross-platform companion in Go. The code here is new, and it keeps lessons from there: the risky words in eight languages, the care around password fields, and how to type and click on a Mac without surprises. See [NOTICE](NOTICE).
 
-Apache License 2.0. Not affiliated with Anthropic, OpenAI or Apple.
+Apache License 2.0. Not affiliated with Anthropic, Google, OpenAI or Apple.

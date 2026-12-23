@@ -13,12 +13,11 @@ import FastdiveKit
 @MainActor
 final class Probe {
     let engine = Engine()
-    let session = ClaudeSession()
+    var session: Session!
     let eyes = Eyes()
     let hands = Hands()
     let watch = Watch()
     let began = Date()
-    var path = ""
 
     func log(_ words: String) {
         FileHandle.standardError.write(Data(String(format: "%6.0f ms  %@\n", Date().timeIntervalSince(began) * 1000, words).utf8))
@@ -26,8 +25,8 @@ final class Probe {
 
     func ask(_ words: String, show: Bool) {
         let check = ClaudeCode.check()
-        guard check.state == .ready, let path = check.path else { log("Claude Code: \(check.state)"); exit(1) }
-        self.path = path
+        guard check.state == .ready, let path = check.means else { log("Claude Code: \(check.state)"); exit(1) }
+        session = ClaudeSession(path: path)
         hands.apps.scan()
         engine.onLine = { [unowned self] in session.send($0) }
         engine.onCommand = { [unowned self] in run($0) }
@@ -43,7 +42,7 @@ final class Probe {
 
     func run(_ c: Command) {
         switch c.do {
-        case "spawn": session.start(path: path, arguments: c.args ?? [], environment: c.env ?? [:])
+        case "spawn": session.start(arguments: c.args ?? [], environment: c.env ?? [:])
         case "kill": session.stop()
         case "ready": log("ready \(c.model ?? "")")
         case "see":
