@@ -17,7 +17,7 @@ public struct Command: Decodable, Sendable {
     public let amount: Double?
     public let title, detail: String?
     public let grave: Bool?
-    public let lines: [[Double]]?
+    public let lines, keep: [[Double]]?
     public let side, color: String?
     public let size: Double?
     public let points, show: Bool?

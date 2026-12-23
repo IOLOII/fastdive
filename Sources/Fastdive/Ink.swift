@@ -257,9 +257,10 @@ final class Ink {
             let area = CGRect(x: c.x ?? 0, y: c.y ?? 0, width: c.w ?? 0, height: c.h ?? 0)
             let room = CGRect(origin: .zero, size: display.size).insetBy(dx: 12, dy: 10)
             let beside = c.side.flatMap { $0.isEmpty ? nil : $0 }
+            let keep = (c.keep ?? []).filter { $0.count == 4 }.map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
             let wide = beside == "in" ? max(area.width - 14, 40) : beside != nil ? min(340, room.width) : min(area.width > 60 ? area.width : .infinity, max(room.maxX - area.minX, 200))
             let words = Handwriting(text, size: em, width: wide)
-            let place = beside.map { spot(for: words.size, beside: area, first: $0, in: room) } ?? area.origin
+            let place = beside.map { spot(for: words.size, beside: area, first: $0, in: room, keep: keep) } ?? area.origin
             let x = max(min(place.x, room.maxX - words.size.width), room.minX), y = max(min(place.y, room.maxY - words.size.height), room.minY)
             // A long text goes a bit faster.
             let pace = min(28 + Double(text.count) / 12, 40)
@@ -292,12 +293,14 @@ final class Ink {
         }
     }
 
-    /// A free place next to `area` for something of this size.
-    private func spot(for size: CGSize, beside area: CGRect, first: String, in room: CGRect) -> CGPoint {
+    /// A place next to `area` for something of this size: on the screen, clear of the other
+    /// drawings, and covering as little of `keep` as possible.
+    private func spot(for size: CGSize, beside area: CGRect, first: String, in room: CGRect, keep: [CGRect]) -> CGPoint {
         let (x, y, gap) = (area.midX - size.width / 2, area.midY - size.height / 2, 9.0)
         if first == "in" { return CGPoint(x: x, y: y) }
         let places = ["below": CGPoint(x: x, y: area.maxY + gap), "above": CGPoint(x: x, y: area.minY - gap - size.height),
                       "right": CGPoint(x: area.maxX + gap, y: y), "left": CGPoint(x: area.minX - gap - size.width, y: y)]
+        var best = (place: places[first]!, covers: CGFloat.infinity)
         for side in [first, "below", "above", "right", "left"] {
             // Along the area, it may move to stay on the screen.
             var box = CGRect(origin: places[side]!, size: size)
@@ -306,9 +309,11 @@ final class Ink {
             } else {
                 box.origin.y = max(min(box.minY, room.maxY - size.height), room.minY)
             }
-            if room.contains(box), !drawings.contains(where: { $0.size > 0 && $0.bounds.insetBy(dx: 10, dy: 10).intersects(box) }) { return box.origin }
+            guard room.contains(box), !drawings.contains(where: { $0.size > 0 && $0.bounds.insetBy(dx: 10, dy: 10).intersects(box) }) else { continue }
+            let covers = keep.map { $0.intersection(box) }.reduce(0) { $0 + ($1.isNull ? 0 : $1.width * $1.height) }
+            if covers < best.covers { best = (box.origin, covers) }
         }
-        return places[first]!
+        return best.place
     }
 
     // MARK: The pen
