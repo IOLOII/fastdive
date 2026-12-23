@@ -7,11 +7,11 @@ let engine: [LinkerSetting] = [.unsafeFlags(["-Lcore/target/release", "-lfastdiv
 let package = Package(
     name: "Fastdive",
     platforms: [.macOS(.v26)],
-    // The natural voice needs only its part for speech.
-    dependencies: [.package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: ["TTS"])],
     targets: [
         .target(name: "CFastdive"),
-        .target(name: "FastdiveKit", dependencies: ["CFastdive", .product(name: "FluidAudio", package: "FluidAudio")], linkerSettings: engine),
+        // The natural voice, from FluidAudio. Sources/PocketTTS/README.md tells which parts.
+        .target(name: "PocketTTS", exclude: ["LICENSE", "README.md"], swiftSettings: [.define("TTS")]),
+        .target(name: "FastdiveKit", dependencies: ["CFastdive", "PocketTTS"], linkerSettings: engine),
         .executableTarget(name: "Fastdive", dependencies: ["FastdiveKit"]),
         .executableTarget(name: "fastdive-probe", dependencies: ["CFastdive", "FastdiveKit"]),
         .testTarget(name: "FastdiveKitTests", dependencies: ["FastdiveKit"]),

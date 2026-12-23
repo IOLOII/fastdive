@@ -1,6 +1,6 @@
-import FluidAudio
 import Foundation
 import Observation
+import PocketTTS
 
 /// Makes the sound of words, 24000 samples a second, and hands over each piece as soon as it is there.
 protocol Vocal: Sendable {
@@ -38,7 +38,7 @@ public final class Phonon {
         (self.pack, self.rest, self.load) = (pack, rest, load)
     }
 
-    /// Loads the model from files on this Mac. FluidAudio's own way of getting them stays unused.
+    /// Loads the model from files on this Mac.
     static let load: @Sendable (URL) async throws -> Vocal = { folder in
         let model = PocketTtsSmallManager(model: .phonon31m)
         try await model.load(from: folder)

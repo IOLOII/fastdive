@@ -2,7 +2,7 @@
 # Builds dist/Fastdive.app and dist/Fastdive-mac.dmg for Apple silicon.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version=1.4.0
+version=1.5.0
 export MACOSX_DEPLOYMENT_TARGET=26.0
 app=dist/Fastdive.app
 [ -d dist ] && find dist -mindepth 1 -delete
@@ -13,8 +13,6 @@ rm -f .build/release/Fastdive .build/release/fastdive-probe
 swift build -c release
 .build/release/fastdive-probe icons dist/icons
 iconutil -c icns dist/icons/Fastdive.iconset -o "$app/Contents/Resources/Fastdive.icns"
-# Only the program. FluidAudio also builds LuxTtsG2pResources.bundle, which nothing here uses and
-# which has data under the GPL. It must stay out of the app.
 cp .build/release/Fastdive "$app/Contents/MacOS/Fastdive"
 strip -x "$app/Contents/MacOS/Fastdive"
 cp dist/icons/MenuBar.png LICENSE NOTICE "$app/Contents/Resources/"
@@ -31,7 +29,7 @@ cat > "$app/Contents/Info.plist" <<P
 <key>CFBundleIconFile</key><string>Fastdive</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleVersion</key><string>6</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>LSUIElement</key><true/>

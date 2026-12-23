@@ -4,33 +4,10 @@ Copyright 2026 Velofy
 Some safety rules and word lists: Copyright 2026 web-casa / divemakeup contributors,
 Apache License 2.0, https://github.com/web-casa/divemakeup
 
-FluidAudio, which runs the natural voice: Copyright FluidInference and its contributors,
-Apache License 2.0, https://github.com/FluidInference/FluidAudio. It contains parts that Fastdive
-does not use, from these projects:
-- mattmireles/kokoro-coreml, hexgrad/misaki and hexgrad/Kokoro-82M, Apache License 2.0
-- polm/cutlet, Copyright (c) 2020 Paul O'Leary McCann, MIT License
-- Greatdane/Convert-Numbers-to-Japanese, Copyright (c) 2018 David Wilson, MIT License
+Sources/PocketTTS, which runs the natural voice: from FluidAudio, Copyright FluidInference and its
+contributors, Apache License 2.0, https://github.com/FluidInference/FluidAudio. Its text part is a
+port of xn-ptts by Gradium, Apache License 2.0, https://github.com/gradium-ai/xn-ptts.
 
 The natural voice itself is not in the app. Fastdive downloads it: Phonon 31m by Gradium, built on
 Kyutai's Pocket TTS and Mimi, converted for Core ML by FluidInference, Apache License 2.0,
 https://huggingface.co/FluidInference/pocket-tts-coreml/tree/main/phonon/phonon-31m-en
-
-MIT License:
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
