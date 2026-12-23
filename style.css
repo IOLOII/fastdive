@@ -146,6 +146,13 @@ html:not(.js) .needs-js { display: none !important; }
   .show h2 { max-width: 17ch; }
 }
 @media (max-width: 40rem) {
+  /* Each row becomes its question, with both answers side by side below it. */
+  .beside table { min-width: 0; }
+  .beside tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-lg); border-bottom: var(--rule-hair) solid var(--color-rule); padding-block: var(--space-md); }
+  .beside :is(th, td) { width: auto; padding: 0; border: 0; }
+  .beside thead td { display: none; }
+  .beside tbody th { width: auto; grid-column: 1 / -1; padding-bottom: var(--space-xs); }
+  .beside tbody td { width: auto; }
   :root { --gutter: 20px; --section-gap: 80px; }
   .top nav { gap: var(--space-md); }
   .top nav a[href^="#"] { display: none; }
