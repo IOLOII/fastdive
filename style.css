@@ -58,6 +58,13 @@ html:not(.js) .needs-js { display: none !important; }
 
 /* The first screen */
 .first { min-height: calc(min(100svh, 1060px) - 2 * var(--gap-panel)); display: grid; grid-template-rows: auto 1fr; }
+/* The strip above the first panel. The panel gives up its height, so the first screen still ends where it did. */
+.hunt { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); min-height: 44px; margin: var(--space-xs) var(--gap-panel) calc(var(--space-xs) - var(--gap-panel)); padding-inline: var(--space-md); border-radius: var(--radius-pill); font-weight: 550; line-height: 1.3; text-decoration: none; }
+.hunt svg { flex: none; }
+.hunt-disc { fill: var(--color-hunt); }
+.hunt u { text-decoration-thickness: 1px; text-underline-offset: 0.18em; white-space: nowrap; }
+.hunt:hover u { text-decoration-thickness: 2px; }
+.hunt + .first { min-height: calc(min(100svh, 1060px) - 2 * var(--gap-panel) - 60px); }
 .first:not(:has(.top)) { grid-template-rows: 1fr; }
 .pointer { position: absolute; width: min(138svh, 75vw, 1240px); max-width: none; aspect-ratio: 1; right: max(-11.3vw, calc(50vw - 975px)); top: 50%; transform: translateY(-47%); }
 .top { position: relative; z-index: var(--z-raised); display: flex; align-items: center; justify-content: space-between; padding-block: var(--space-lg); }
@@ -232,8 +239,8 @@ svg.line { position: absolute; inset: 0; width: 100%; height: 100%; max-width: n
 .question :focus-visible { outline-color: var(--color-night-ink); }
 
 /* Yes, go ahead */
-.js body > section, .js .first, .js .foot { transition: transform var(--dur-fall) var(--ease-fall), opacity var(--dur-fall) var(--ease-fall); }
-.gone :is(section, .first, .foot) { opacity: 0; transform: translateY(90vh) rotate(-7deg); pointer-events: none; }
+.js body > section, .js .hunt, .js .first, .js .foot { transition: transform var(--dur-fall) var(--ease-fall), opacity var(--dur-fall) var(--ease-fall); }
+.gone :is(section, .hunt, .first, .foot) { opacity: 0; transform: translateY(90vh) rotate(-7deg); pointer-events: none; }
 .gone section:nth-of-type(even) { transform: translateY(90vh) rotate(6deg); }
 .hue { fill: var(--color-mascot); }
 
@@ -252,6 +259,9 @@ svg.line { position: absolute; inset: 0; width: 100%; height: 100%; max-width: n
 }
 @media (max-width: 48rem) { .plans { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 40rem) {
+  .hunt { gap: var(--space-xs); font-size: var(--text-sm); }
+  .hunt span { text-decoration: underline; text-underline-offset: 0.18em; text-wrap: balance; }
+  .hunt u { display: none; }
   .first .pointer { top: -14px; }
   :root { --gutter: 24px; --section-gap: 80px; --gap-panel: 8px; --radius-panel: 32px; }
   .top nav { gap: var(--space-md); }
