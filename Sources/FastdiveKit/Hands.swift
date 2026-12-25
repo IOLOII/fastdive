@@ -14,6 +14,13 @@ public final class Hands: @unchecked Sendable {
 
     public init() {
         source?.localEventsSuppressionInterval = 0
+        // Read the keyboard layout here: `hands` was made on the main thread, and the layout
+        // API traps anywhere else.
+        Layout.reload()
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"),
+            object: nil, queue: .main
+        ) { _ in Layout.reload() }
     }
 
     /// Ends the step under way, at once.
@@ -299,13 +306,25 @@ public final class Hands: @unchecked Sendable {
 }
 
 /// Which key makes a character on the person's own keyboard.
+///
+/// The keyboard layout API (`TISCopyCurrentASCIICapableKeyboardLayoutInputSource` and
+/// `TISGetInputSourceProperty`) traps when it is called off the main thread, and the steps
+/// run on the hands queue. So the table is read once on the main thread, when `Hands` is
+/// made, and looked up from there without touching the API again.
 enum Layout {
-    static func code(for name: String) -> (key: CGKeyCode, shift: Bool)? {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var table: [String: (key: CGKeyCode, shift: Bool)]?
+
+    /// Reads the current layout on the main thread. Called when `Hands` starts and whenever
+    /// the person chooses another input source.
+    static func reload() {
+        guard Thread.isMainThread else { return }
         guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
-              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return }
         let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
-        return data.withUnsafeBytes { bytes in
-            guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+        var map: [String: (key: CGKeyCode, shift: Bool)] = [:]
+        data.withUnsafeBytes { bytes in
+            guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return }
             for shift in [false, true] {
                 for code in 0..<UInt16(128) {
                     var dead: UInt32 = 0
@@ -314,11 +333,22 @@ enum Layout {
                     let held = shift ? UInt32(shiftKey >> 8) : 0
                     UCKeyTranslate(layout, code, UInt16(kUCKeyActionDown), held, UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
                                    &dead, 4, &length, &out)
-                    if length > 0, String(utf16CodeUnits: out, count: length).lowercased() == name { return (CGKeyCode(code), shift) }
+                    guard length > 0 else { continue }
+                    let name = String(utf16CodeUnits: out, count: length).lowercased()
+                    if map.index(forKey: name) == nil { map[name] = (CGKeyCode(code), shift) }
                 }
             }
-            return nil
         }
+        lock.withLock { table = map }
+    }
+
+    static func code(for name: String) -> (key: CGKeyCode, shift: Bool)? {
+        let ready = lock.withLock { table != nil }
+        if !ready {
+            // Only reached if a step runs before `Hands` has read the layout on the main thread.
+            if Thread.isMainThread { reload() } else { DispatchQueue.main.sync { reload() } }
+        }
+        return lock.withLock { table?[name] }
     }
 }
 

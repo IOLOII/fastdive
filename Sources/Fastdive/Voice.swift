@@ -127,6 +127,7 @@ final class Voice {
 
     /// Opens the microphone. `names` are words that people say here and dictionaries do not know.
     func start(names: [String]) {
+        fdDebug("voice.start open=\(open) format=\(format != nil) language=\(String(describing: language))")
         self.names = names
         guard !open else { return }
         guard let format else {
@@ -144,6 +145,7 @@ final class Voice {
     }
 
     func stop() {
+        fdDebug("voice.stop open=\(open)")
         drop()
         again?.cancel()
         ear?.close()
@@ -188,6 +190,7 @@ final class Voice {
     }
 
     private func report(_ what: String) {
+        fdDebug("voice.report \(what)")
         problem = what
         onProblem?(what)
     }
@@ -205,6 +208,7 @@ final class Voice {
     /// The person says that this is the end.
     func finish() {
         guard let u = now else { return }
+        fdDebug("voice.finish text=\"\(u.text)\"")
         (now, last) = (nil, u)
         (live, level) = (false, 0)
         ear?.end()
@@ -227,6 +231,7 @@ final class Voice {
     @ObservationIgnored private var asked: Double?
 
     private func listen(to sound: AsyncStream<AVAudioPCMBuffer>) {
+        fdDebug("voice.listen open=\(open) language=\(String(describing: language)) asked=\(String(describing: asked))")
         guard open, let language else { return }
         now?.drop()
         let u = Utterance(locale: language, sound, names: names, patience: asked)
@@ -305,6 +310,7 @@ private final class Utterance {
             finished = true
             return
         }
+        fdDebug("utterance init patience=\(String(describing: patience)) available=\(recognizer.isAvailable)")
         self.recognizer = recognizer
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -316,6 +322,7 @@ private final class Utterance {
                 guard let self, !self.dropped else { return }
                 if let result {
                     let said = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    fdDebug("utterance result \"\(said)\" final=\(result.isFinal)")
                     if said != self.text {
                         self.text = said
                         self.changed = Date()
@@ -324,6 +331,7 @@ private final class Utterance {
                     if result.isFinal { self.finished = true }
                 }
                 if let error {
+                    fdDebug("utterance error \(error.localizedDescription)")
                     self.finished = true
                     NSLog("Fastdive could not listen: %@", error.localizedDescription)
                     self.onProblem?("Speech recognition failed: \(error.localizedDescription)")

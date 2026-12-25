@@ -16,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var typedWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // A rebuilt app is a new binary to macOS. Clear what older builds were given, so the
+        // person only has to grant the permissions again instead of removing stale ones first.
+        Grants.sweepOldBuilds()
         stage = Stage(dive)
         dive.onSetup = { [unowned self] in showSetup() }
 

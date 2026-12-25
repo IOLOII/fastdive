@@ -35,11 +35,13 @@ final class Stage: NSObject {
     private let paper = Panel(clicks: false)
     private let cross = Panel(clicks: true)
     private var pointer: Any?
+    /// The panel's content: the mascot view is placed inside it at an offset, so the panel
+    /// itself never has to leave the screen.
+    private let holder = NSView()
     private var view: NSHostingView<CompanionView>?
     private var link: CADisplayLink?
-    /// The middle of the mascot, and how fast it moves.
+    /// The middle of the mascot, where it is drawn on the screen.
     private var place = CGPoint.zero
-    private var speed = CGPoint.zero
     private var side = CompanionView.Side.below
     private var last: CFTimeInterval = 0
     /// The screen where the person last talked to it.
@@ -50,7 +52,7 @@ final class Stage: NSObject {
     /// `appear()` makes the mascot jump between its corner and the middle of the screen
     /// whenever the listening phase flickers.
     private var placed = false
-    /// Seconds that it has sat still in its corner.
+    /// Seconds that it has stood still where it was sent.
     private var still = 0.0
     private let rest = Rest()
     private static let quick = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -61,9 +63,13 @@ final class Stage: NSObject {
     init(_ dive: Dive) {
         self.dive = dive
         super.init()
-        dive.onPhase = { [unowned self] _ in dive.phase != .idle || dive.resting ? appear() : leave() }
+        dive.onPhase = { [unowned self] _ in
+            fdDebug("onPhase phase=\(dive.phase) resting=\(dive.resting) open=\(dive.voice.open) link=\(link != nil) placed=\(placed) place=\(place)")
+            dive.phase != .idle || dive.resting ? appear() : leave()
+        }
         dive.onQuestion = { [unowned self] in ask($0) }
         dive.ink.onChange = { [unowned self] in lay() }
+        companion.contentView = holder
         paper.contentView = NSHostingView(rootView: InkView(ink: dive.ink))
         cross.contentView = FirstClick(rootView: CrossView { dive.wipe() })
     }
@@ -87,12 +93,13 @@ final class Stage: NSObject {
             place = dive.resting ? corner : CGPoint(x: screen.frame.midX, y: screen.frame.midY)
             placed = true
         }
-        speed = .zero
+        fdDebug("appear phase=\(dive.phase) resting=\(dive.resting) placed=\(placed) place=\(place) home=\(home.frame) corner=\(corner)")
         side = .below
         let view = NSHostingView(rootView: content)
+        view.autoresizingMask = []
         self.view = view
-        companion.contentView = view
-        companion.setFrame(NSRect(origin: origin, size: CompanionView.size), display: true)
+        holder.addSubview(view)
+        placePanel()
         companion.alphaValue = 1
         companion.orderFrontRegardless()
         last = CACurrentMediaTime()
@@ -101,6 +108,7 @@ final class Stage: NSObject {
     }
 
     private func leave() {
+        fdDebug("leave phase=\(dive.phase) resting=\(dive.resting) open=\(dive.voice.open) placed=\(placed) place=\(place)")
         link?.invalidate()
         link = nil
         rest.end()
@@ -111,7 +119,8 @@ final class Stage: NSObject {
             MainActor.assumeIsolated {
                 guard let self, self.link == nil else { return }
                 self.companion.orderOut(nil)
-                self.companion.contentView = nil
+                self.view?.removeFromSuperview()
+                self.view = nil
             }
         }
     }
@@ -127,8 +136,26 @@ final class Stage: NSObject {
         return CGPoint(x: (mouse.x - place.x) / 260, y: (place.y - mouse.y) / 260)
     }
 
-    private var origin: CGPoint {
-        CGPoint(x: place.x - CompanionView.size.width / 2, y: place.y - CompanionView.size.height / 2)
+    /// Puts the mascot at `place`. The panel itself stays fully inside the screen's visible
+    /// area, and the view is shifted inside it when the mascot is near an edge.
+    ///
+    /// macOS 15 moves a window that lies mostly off the screen back to where it was a moment
+    /// ago. Parking the big transparent panel so that its centre touched the lower right
+    /// corner had only 35 percent of it on screen, so the system kept pulling it back while
+    /// `tick` kept pushing it out again -- the mascot flickered between two spots.
+    private func placePanel() {
+        let size = CompanionView.size
+        let desired = CGPoint(x: place.x - size.width / 2, y: place.y - size.height / 2)
+        let bounds = (NSScreen.screens.first { $0.frame.contains(place) } ?? home).frame
+        let at = CGPoint(x: min(max(desired.x, bounds.minX), bounds.maxX - size.width),
+                         y: min(max(desired.y, bounds.minY), bounds.maxY - size.height))
+        if companion.frame.origin != at {
+            companion.setFrameOrigin(at)
+        }
+        let shift = CGPoint(x: desired.x - at.x, y: desired.y - at.y)
+        if let view, view.frame.origin != shift {
+            view.setFrameOrigin(shift)
+        }
     }
 
     /// Its place at rest: the lower right of the screen, clear of the Dock.
@@ -172,18 +199,22 @@ final class Stage: NSObject {
         let frame = (NSScreen.screens.first { $0.frame.contains(place) } ?? screen).frame
         let pen = pen
         holds = pen.map { holds || hypot($0.x - place.x, $0.y - place.y) < 6 } ?? false
+        var moving = false
         if let pen {
             // It hurries to the start of its line, and then its tip is where the line ends.
             let part = holds ? 1 : 1 - exp(-dt * 48)
             place = CGPoint(x: place.x + (pen.x - place.x) * part, y: place.y + (pen.y - place.y) * part)
-            speed = .zero
+            moving = true
         } else if let goal {
             let to = CGPoint(x: min(max(goal.x, frame.minX + 26), frame.maxX - 26), y: min(max(goal.y, frame.minY + 26), frame.maxY - 50))
-            speed.x += ((to.x - place.x) * 420 - speed.x * 36) * dt
-            speed.y += ((to.y - place.y) * 420 - speed.y * 36) * dt
-            place.x += speed.x * dt
-            place.y += speed.y * dt
-            if hypot(to.x - place.x, to.y - place.y) < 0.1, hypot(speed.x, speed.y) < 1 { (place, speed) = (to, .zero) }
+            // Ease toward it at a rate that does not depend on how often the screen refreshes.
+            // The old spring (420, 36) overshot the mark by about 30 px and swung back and
+            // forth for half a second on every arrival; run at 8 Hz on an idle screen, whose
+            // 1/30 s step is much shorter than the real interval, it never looked settled.
+            let k = 1 - exp(-dt * 12)
+            place.x += (to.x - place.x) * k
+            place.y += (to.y - place.y) * k
+            if hypot(to.x - place.x, to.y - place.y) < 0.5 { place = to } else { moving = true }
         }
         // The words need room.
         let edge = frame.maxX - CompanionView.reach - (side == .left ? 90 : 40)
@@ -192,9 +223,11 @@ final class Stage: NSObject {
             side = best
             view?.rootView = content
         }
-        if companion.frame.origin != origin { companion.setFrameOrigin(origin) }
-        if dive.phase == .idle, pen == nil, abs(speed.x) + abs(speed.y) < 1 {
-            still += dt
+        placePanel()
+        if dive.phase == .idle, pen == nil {
+            // Refresh often while it moves, and slowly once it stands still; `still` counts
+            // only the time it truly stands still, so motion always gets the quick link.
+            if moving { still = 0 } else { still += dt }
             let rate = still < 0.5 ? Self.quick : dive.voice.live ? Self.awake : Self.calm
             if link.preferredFrameRateRange != rate { link.preferredFrameRateRange = rate }
         }
