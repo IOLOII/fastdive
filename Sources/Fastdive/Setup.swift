@@ -154,7 +154,6 @@ struct SetupView: View {
                 ForEach(Brain.allCases, id: \.self) { Text($0.name) }
             }
             .pickerStyle(.segmented)
-            .buttonSizing(.flexible)
             .labelsHidden()
             detail(dive.brain.goes)
         }

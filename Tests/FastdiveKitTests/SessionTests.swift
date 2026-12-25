@@ -48,8 +48,11 @@ struct SessionTests {
 
     @Test(arguments: Side.allCases)
     func theFirstStepRunsWhileTheRestIsWritten(_ side: Side) async throws {
-        let mock = try await Mock([.head(200)] + side.begins + side.opens("act", at: 2) + side.grows(String(click.input.prefix(50)), at: 2)
-            + [.wait(0.4)] + side.grows(String(click.input.dropFirst(50)), at: 2) + side.closes("act", click.input, at: 2) + [side.ends], side.says("ok"))
+        let opening: [Mock.Step] = [.head(200)] + side.begins + side.opens("act", at: 2)
+        let partial: [Mock.Step] = side.grows(String(click.input.prefix(50)), at: 2) + [.wait(0.4)]
+        let closing: [Mock.Step] = side.grows(String(click.input.dropFirst(50)), at: 2)
+            + side.closes("act", click.input, at: 2) + [side.ends]
+        let mock = try await Mock(opening + partial + closing, side.says("ok"))
         let play = Play(side, mock)
         play.ask("say hello")
         #expect(await play.until { play.times("step") == 1 })

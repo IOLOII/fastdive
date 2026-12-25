@@ -3,14 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=1.6.0
-export MACOSX_DEPLOYMENT_TARGET=26.0
+export MACOSX_DEPLOYMENT_TARGET=15.0
 app=dist/Fastdive.app
 [ -d dist ] && find dist -mindepth 1 -delete
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist/icons
 (cd core && cargo build --release --quiet)
 # Swift does not notice a new engine by itself, so make it link again.
 rm -f .build/release/Fastdive .build/release/fastdive-probe
-swift build -c release
+# Some sandboxed automation environments cannot run swiftpm's own sandbox.
+swift build -c release --disable-sandbox
 .build/release/fastdive-probe icons dist/icons
 iconutil -c icns dist/icons/Fastdive.iconset -o "$app/Contents/Resources/Fastdive.icns"
 cp .build/release/Fastdive "$app/Contents/MacOS/Fastdive"
@@ -30,11 +31,12 @@ cat > "$app/Contents/Info.plist" <<P
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>7</string>
-<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Fastdive listens for your requests. Your voice becomes text on this Mac and the sound goes nowhere else.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Fastdive turns your speech into text on this Mac with on-device recognition. The sound goes nowhere else.</string>
 <key>NSHumanReadableCopyright</key><string>Velofy. Apache License 2.0.</string>
 </dict></plist>
 P

@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/velofy/fastdive/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/velofy/fastdive?color=F55C33&label=release"></a>
-  <img alt="Runs on macOS 26 or later" src="https://img.shields.io/badge/macOS-26_or_later-18181A?logo=apple&logoColor=white">
+  <img alt="Runs on macOS 15 or later" src="https://img.shields.io/badge/macOS-15_or_later-18181A?logo=apple&logoColor=white">
   <img alt="Written in Swift" src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white">
   <a href="docs/HOW-IT-WORKS.md#the-proof"><img alt="Engine proved with Rattle" src="https://img.shields.io/badge/engine-proved_with_Rattle-18181A"></a>
   <a href="#imessage-and-facetime-with-chert"><img alt="iMessage and FaceTime line with Chert" src="https://img.shields.io/badge/iMessage_%26_FaceTime-with_Chert-34C759?logo=imessage&logoColor=white"></a>
@@ -36,9 +36,16 @@ Fastdive is a small companion for the Mac: a pointer with a face. It's always li
 
 ## Install
 
-You need a Mac with Apple silicon and macOS 26 or later.
+You need a Mac with Apple silicon and macOS 15 or later.
 
-Paste this into Terminal:
+> **This fork (`macos15-compat`)** replaces the macOS 26-only `SpeechAnalyzer` /
+> `SpeechTranscriber` pipeline with `SFSpeechRecognizer` + `requiresOnDeviceRecognition`,
+> and removes the two macOS 26-only `.buttonSizing(.flexible)` calls. Speech still stays on
+> your Mac, but partial results are slower and fewer languages support on-device recognition.
+> The upstream installer at `fastdive.velofy.co/install.sh` still requires macOS 26; build
+> this fork with `scripts/build-app.sh` (or use the DMG from this branch's releases).
+
+Paste this into Terminal (official upstream, macOS 26+):
 
 ```sh
 curl -fsSL https://fastdive.velofy.co/install.sh | sh
@@ -217,7 +224,7 @@ No list of rules is complete. Watch it work, as you would watch a new colleague.
 
 ## Build it
 
-You need macOS 26, the Command Line Tools and Rust.
+You need macOS 15, the Command Line Tools and Rust.
 
 ```sh
 scripts/build-app.sh          # dist/Fastdive.app and dist/Fastdive-mac.dmg

@@ -161,7 +161,6 @@ struct VoicesView: View {
                 ForEach(Tongue.allCases, id: \.self) { Text($0.name) }
             }
             .pickerStyle(.segmented)
-            .buttonSizing(.flexible)
             .labelsHidden()
             detail(speaks.tongue.goes)
             if speaks.lacksKey { ask } else if speaks.lacksPack { arrival } else { choice }

@@ -1,6 +1,5 @@
 import AVFoundation
 import CoreAudio
-import Speech
 
 /// The microphones that Fastdive may use.
 enum Microphone {
@@ -27,7 +26,7 @@ enum Microphone {
 /// moment that somebody speaks until it is told to end. Fastdive's own voice does not count.
 final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     /// Somebody speaks, or `begin` was called: this is the sound.
-    var onSound: (@MainActor (AsyncStream<AnalyzerInput>) -> Void)?
+    var onSound: (@MainActor (AsyncStream<AVAudioPCMBuffer>) -> Void)?
     /// How loud it is, from 0 to 1, and whether that is a voice. It comes only while sound is given away.
     var onLevel: (@MainActor (Double, Bool) -> Void)?
     /// The microphone gives nothing at all, not even the noise of a room.
@@ -38,10 +37,10 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     private let queue = DispatchQueue(label: "co.velofy.fastdive.ear", qos: .userInteractive)
     // All of the rest belongs to the queue.
     private var session: AVCaptureSession?
-    private var feed: AsyncStream<AnalyzerInput>.Continuation?
+    private var feed: AsyncStream<AVAudioPCMBuffer>.Continuation?
     private var past: [AVAudioPCMBuffer] = []
     /// All that was given away since the last beginning.
-    private var given: [AnalyzerInput] = []
+    private var given: [AVAudioPCMBuffer] = []
     /// The noise of the room, in decibels.
     private var room: Float = -45
     /// Seconds of voice, which fade fast, so that a key click is not a word.
@@ -116,7 +115,7 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     func end() { queue.async { [self] in stopFeeding() } }
 
     /// All of the sound since the beginning, once more.
-    func again(_ then: @escaping @MainActor ([AnalyzerInput]) -> Void) {
+    func again(_ then: @escaping @MainActor ([AVAudioPCMBuffer]) -> Void) {
         queue.async { [self] in
             let all = given
             DispatchQueue.main.async { MainActor.assumeIsolated { then(all) } }
@@ -129,7 +128,7 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     }
 
     private func startFeeding() {
-        let (sound, feed) = AsyncStream<AnalyzerInput>.makeStream()
+        let (sound, feed) = AsyncStream<AVAudioPCMBuffer>.makeStream()
         self.feed = feed
         for buffer in past { give(buffer) }
         past = []
@@ -145,9 +144,8 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     }
 
     private func give(_ buffer: AVAudioPCMBuffer) {
-        let sound = AnalyzerInput(buffer: buffer)
-        given.append(sound)
-        feed?.yield(sound)
+        given.append(buffer)
+        feed?.yield(buffer)
     }
 
     private func tell(_ what: @escaping @MainActor (Ear) -> Void) {

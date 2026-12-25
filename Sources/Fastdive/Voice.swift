@@ -7,6 +7,10 @@ import Speech
 ///
 /// The ear can stay open all day. The recognizer runs only while somebody speaks, one
 /// utterance at a time.
+///
+/// macOS 15 port: uses SFSpeechRecognizer with requiresOnDeviceRecognition instead of the
+/// macOS 26 SpeechAnalyzer / SpeechTranscriber APIs. On-device recognition keeps the same
+/// privacy guarantee, at the cost of slower partial results and fewer on-device locales.
 @MainActor
 @Observable
 final class Voice {
@@ -71,51 +75,50 @@ final class Voice {
         }
     }
 
-    static var allowed: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
+    static var allowed: Bool {
+        AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+            && SFSpeechRecognizer.authorizationStatus() == .authorized
+    }
 
-    /// Shows the question of macOS, or the page of Settings where the answer can change.
+    /// Shows the system's question for the microphone and speech recognition, or the
+    /// page of Settings where the answer can change.
     static func askToListen() {
         Task {
-            if !(await AVCaptureDevice.requestAccess(for: .audio)) { Rights.open("Privacy_Microphone") }
+            async let mic = AVCaptureDevice.requestAccess(for: .audio)
+            async let speech = speechAuthorization()
+            let answers = await (mic, speech)
+            if !answers.0 || !answers.1 { Rights.open("Privacy_Microphone") }
         }
     }
 
-    /// Finds the person's language, and gets its speech model from Apple when it is not here yet.
+    private static func speechAuthorization() async -> Bool {
+        await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0 == .authorized) }
+        }
+    }
+
+    /// Finds a locale that has an available recognizer, and the format its ear wants.
     func prepare() async {
         guard !preparing else { return }
         preparing = true
         defer { preparing = false }
-        let all = await Self.languages()
-        let here = Set(await SpeechTranscriber.installedLocales.map { $0.identifier(.bcp47) })
-        // A model that is here already bridges the time until the best one has arrived.
-        if language == nil, let now = all.first(where: { here.contains($0.identifier(.bcp47)) }) { await speak(now) }
-        for best in all {
-            if best == language { return }
-            do {
-                try await AssetInventory.assetInstallationRequest(supporting: [Self.transcriber(best)])?.downloadAndInstall()
-                return await speak(best)
-            } catch {
-                NSLog("Fastdive has no speech model for %@: %@", best.identifier, error.localizedDescription)
-            }
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
+            language = nil
+            format = nil
+            return
+        }
+        let supported = SFSpeechRecognizer.supportedLocales()
+        let own = Locale.current
+        let candidates = [own, Locale(identifier: "en-US")] + supported.sorted { $0.identifier < $1.identifier }
+        for locale in candidates {
+            guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else { continue }
+            language = locale
+            format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)
+            return
         }
     }
 
-    private func speak(_ locale: Locale) async {
-        guard let best = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [Self.transcriber(locale)]) else { return }
-        format = best
-        language = locale
-    }
-
-    /// The person's languages, best first. In India people mix languages in one sentence, and
-    /// one model knows them all together with English.
-    private static func languages() async -> [Locale] {
-        let supported = await SpeechTranscriber.supportedLocales
-        let mixed = Locale.current.region == .india ? supported.first { $0.identifier(.bcp47) == "mul-IN" } : nil
-        let own = await SpeechTranscriber.supportedLocale(equivalentTo: .current)
-        return [mixed, own, Locale(identifier: "en_US")].compactMap(\.self)
-    }
-
-    /// Waits a moment for a model that is on this Mac already. One that must come from Apple takes longer.
+    /// Waits a moment for the setup to finish.
     func warm() async {
         for _ in 0..<30 where format == nil { try? await Task.sleep(for: .milliseconds(50)) }
     }
@@ -151,7 +154,7 @@ final class Voice {
     }
 
     /// The samples per second that the recognizer wants.
-    var rate: Int { Int(format?.sampleRate ?? 16000) }
+    var rate: Int { Int(format?.sampleRate ?? 16_000) }
 
     /// More sound of the call.
     func feed(_ sound: Data) { ear?.feed(sound) }
@@ -164,7 +167,7 @@ final class Voice {
         if best.uniqueID != using { use(best) }
     }
 
-    /// This one gives nothing, so it is the turn of another.
+    /// This one gives nothing, so it's the turn of another.
     private func next() {
         // A caller who says nothing can be perfectly quiet.
         guard open, !phone else { return }
@@ -205,11 +208,6 @@ final class Voice {
         (now, last) = (nil, u)
         (live, level) = (false, 0)
         ear?.end()
-        if let sure = u.sure {
-            u.drop()
-            onEnd?(sure)
-            return
-        }
         Task {
             await u.settle()
             if !u.dropped { onEnd?(u.text) }
@@ -228,16 +226,17 @@ final class Voice {
 
     @ObservationIgnored private var asked: Double?
 
-    private func listen(to sound: AsyncStream<AnalyzerInput>) {
+    private func listen(to sound: AsyncStream<AVAudioPCMBuffer>) {
         guard open, let language else { return }
         now?.drop()
-        let u = Utterance(Self.transcriber(language), sound, names: names, patience: asked)
+        let u = Utterance(locale: language, sound, names: names, patience: asked)
         let invited = asked != nil
         asked = nil
         u.onWords = { [weak self, unowned u] in
             guard let self, self.now === u else { return }
             self.onWords?($0)
         }
+        u.onProblem = { [weak self] in self?.report($0) }
         now = u
         (began, sounded) = (Date(), Date())
         live = true
@@ -256,24 +255,11 @@ final class Voice {
         }
     }
 
-    /// The recognizer is quick with a recording. So in a short silence it reads all of the sound
-    /// once more, and the words are certain when the silence turns out to be the end.
+    /// On macOS 15 there is no second fast recognizer to read the whole utterance again;
+    /// the current partial transcription is already the best guess at a short silence.
     private func readAgain(_ u: Utterance) {
-        guard let language else { return }
-        ear?.again { [self] sound in
-            Task {
-                let (all, feed) = AsyncStream<AnalyzerInput>.makeStream()
-                sound.forEach { feed.yield($0) }
-                feed.finish()
-                let copy = Utterance(Self.transcriber(language), all, names: names, patience: nil)
-                await copy.settle()
-                // There are shorter silences in the middle of a word.
-                let left = Self.breath - Date().timeIntervalSince(sounded)
-                if left > 0 { try? await Task.sleep(for: .seconds(left)) }
-                guard now === u, u.agrees(on: copy.text) else { return }
-                onPause?(copy.text)
-            }
-        }
+        guard !u.text.isEmpty else { return }
+        onPause?(u.text)
     }
 
     private func hear(_ level: Double, _ loud: Bool) {
@@ -285,10 +271,6 @@ final class Voice {
             sounded = Date()
         }
     }
-
-    fileprivate static func transcriber(_ locale: Locale) -> SpeechTranscriber {
-        SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-    }
 }
 
 /// One stretch of speech, from the first sound to a pause.
@@ -297,10 +279,14 @@ private final class Utterance {
     private(set) var text = ""
     private(set) var dropped = false
     var onWords: ((String) -> Void)?
+    var onProblem: ((String) -> Void)?
 
-    private let analyzer: SpeechAnalyzer
-    private var reading: Task<Void, Never>?
-    /// The person was asked to speak, so silence at the start is not an end for this long.
+    private let recognizer: SFSpeechRecognizer
+    private let request: SFSpeechAudioBufferRecognitionRequest
+    private var task: SFSpeechRecognitionTask?
+    private var feeding: Task<Void, Never>?
+    private var finished = false
+    /// The person was asked to speak, so silence at the start is an end for this long.
     private let patience: Double?
     private let start = Date()
     private var spoke = false
@@ -309,28 +295,47 @@ private final class Utterance {
     /// The last sound before the silence in which the words were read again, and those words.
     private var pause: (after: Date, words: String?)?
 
-    init(_ transcriber: SpeechTranscriber, _ sound: AsyncStream<AnalyzerInput>, names: [String], patience: Double?) {
+    init(locale: Locale, _ sound: AsyncStream<AVAudioPCMBuffer>, names: [String], patience: Double?) {
         self.patience = patience
         spoke = patience == nil
-        analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
-        reading = Task { [analyzer] in
-            let context = AnalysisContext()
-            context.contextualStrings[.general] = names
-            var settled = ""
-            do {
-                try await analyzer.setContext(context)
-                try await analyzer.start(inputSequence: sound)
-                for try await result in transcriber.results {
-                    guard !dropped else { return }
-                    let piece = String(result.text.characters)
-                    text = (settled + piece).trimmingCharacters(in: .whitespaces)
-                    if result.isFinal { settled += piece }
-                    changed = Date()
-                    if !text.isEmpty { onWords?(text) }
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+            self.recognizer = SFSpeechRecognizer() ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))!
+            request = SFSpeechAudioBufferRecognitionRequest()
+            onProblem?("No speech recognizer for this language. Try English or another macOS dictation language.")
+            finished = true
+            return
+        }
+        self.recognizer = recognizer
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = true
+        request.contextualStrings = names
+        self.request = request
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor [weak self] in
+                guard let self, !self.dropped else { return }
+                if let result {
+                    let said = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if said != self.text {
+                        self.text = said
+                        self.changed = Date()
+                        if !said.isEmpty { self.onWords?(said) }
+                    }
+                    if result.isFinal { self.finished = true }
                 }
-            } catch {
-                if !dropped { NSLog("Fastdive could not listen: %@", error.localizedDescription) }
+                if let error {
+                    self.finished = true
+                    NSLog("Fastdive could not listen: %@", error.localizedDescription)
+                    self.onProblem?("Speech recognition failed: \(error.localizedDescription)")
+                }
             }
+        }
+        feeding = Task { [request] in
+            for await buffer in sound {
+                if Task.isCancelled { break }
+                request.append(buffer)
+            }
+            request.endAudio()
         }
     }
 
@@ -367,12 +372,17 @@ private final class Utterance {
 
     /// Waits for the last words.
     func settle() async {
-        try? await analyzer.finalizeAndFinishThroughEndOfInput()
-        await reading?.value
+        request.endAudio()
+        let deadline = Date().addingTimeInterval(1.0)
+        while !finished, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
     }
 
     func drop() {
         dropped = true
-        Task { [analyzer] in await analyzer.cancelAndFinishNow() }
+        feeding?.cancel()
+        task?.cancel()
+        task = nil
     }
 }
