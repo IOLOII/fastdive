@@ -381,10 +381,26 @@ public final class Apps: @unchecked Sendable {
         return (exact ?? all.filter { " \($0.key.lowercased()) ".contains(" \(wanted) ") }.min { $0.key.count < $1.key.count })?.value
     }
 
+    /// Terminals whose window may be busy with another program, such as a sign-in prompt or a
+    /// long command. A command typed into such a window would go to that program instead.
+    private static let terminals: Set<String> = [
+        "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty", "dev.warp.Warp-Stable",
+        "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper",
+    ]
+
     func open(_ name: String) async -> String? {
         if place(name) == nil { scan() }
         guard let url = place(name) else { return "there is no app called \(name) on this Mac" }
-        return await start { try await NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
+        let options = NSWorkspace.OpenConfiguration()
+        // Opening a terminal that is already running would show its old window, where a prompt
+        // of some other program may be waiting for words. A new instance comes up with its own
+        // window and a shell that is ready for a command.
+        let bundle = Bundle(url: url)?.bundleIdentifier ?? ""
+        let named = ["terminal", "iterm", "ghostty", "warp", "kitty", "alacritty", "wezterm", "hyper"]
+        if Self.terminals.contains(bundle) || named.contains(where: { url.lastPathComponent.lowercased().hasPrefix($0) }) {
+            options.createsNewApplicationInstance = true
+        }
+        return await start { try await NSWorkspace.shared.openApplication(at: url, configuration: options) }
     }
 
     /// Opens an address in the browser that is in front, or else in the person's own.
