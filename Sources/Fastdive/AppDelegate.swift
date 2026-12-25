@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var setupWindow: NSWindow?
     private lazy var phone = Phone(dive)
     private var phoneWindow: NSWindow?
+    private lazy var typed = Typed()
+    private var typedWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         stage = Stage(dive)
@@ -107,6 +109,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Somewhere to type when speaking is not handy, on the same road as a text from a phone line.
+    @objc private func openTyped() {
+        if typedWindow == nil {
+            if NSApp.mainMenu == nil { NSApp.mainMenu = editing() }
+            let view = NSHostingController(rootView: TypedView(dive: dive, typed: typed))
+            let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            w.title = "Type to Fastdive"
+            w.isReleasedWhenClosed = false
+            w.contentViewController = view
+            w.setContentSize(w.contentViewController!.view.fittingSize)
+            w.center()
+            typedWindow = w
+        }
+        typedWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     @objc private func phoneOn() { phone.wanted.toggle() }
 
     /// This app has no menu bar, but Command-V in a text field works only with such a menu.
@@ -138,6 +157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let ask = add(menu, "Talk to Fastdive", #selector(ask))
         ask.keyEquivalent = "d"
         ask.keyEquivalentModifierMask = [.control, .option]
+        let write = add(menu, "Type to Fastdive…", #selector(openTyped))
+        write.keyEquivalent = "t"
+        write.keyEquivalentModifierMask = [.control, .option]
         add(menu, "Start Over", #selector(forget))
         menu.addItem(.separator())
         add(menu, "Always Listen", #selector(always), on: dive.always)

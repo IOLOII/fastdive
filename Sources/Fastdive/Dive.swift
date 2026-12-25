@@ -661,7 +661,13 @@ final class Dive {
             new.onLine = { [unowned self] in engine.line($0) }
             new.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
             session = new
-            new.start(arguments: c.args ?? [], environment: c.env ?? [:])
+            var args = c.args ?? []
+            // A model of another service on this Mac, for when the usual one cannot be reached.
+            if let other = UserDefaults.standard.string(forKey: "model"), !other.isEmpty,
+               let at = args.firstIndex(of: "--model"), at + 1 < args.count {
+                args[at + 1] = other
+            }
+            new.start(arguments: args, environment: c.env ?? [:])
         case "kill":
             session?.stop()
         case "ready":

@@ -28,6 +28,17 @@ public enum ClaudeCode {
         return (signedIn ? .ready : .signedOut, path)
     }
 
+    /// The environment kept in the person's own ~/.claude/settings.json, where a proxy or a key
+    /// for Claude Code usually lives. A session here runs with no setting sources, so it has to
+    /// be handed over this way or Claude Code says it is not logged in.
+    static func saved() -> [String: String] {
+        let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
+        guard let data = try? Data(contentsOf: file),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let env = root["env"] as? [String: Any] else { return [:] }
+        return env.compactMapValues { $0 as? String }
+    }
+
     /// The app's own environment, less what belongs to a Claude Code session that started it.
     static func environment(for path: String, adding more: [String: String] = [:]) -> [String: String] {
         let kept = ["CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"]
@@ -37,6 +48,7 @@ public enum ClaudeCode {
         let folder = (path as NSString).deletingLastPathComponent
         env["PATH"] = "\(folder):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["TERM"] = "dumb"
+        for (name, value) in saved() where env[name] == nil { env[name] = value }
         return env.merging(more) { $1 }
     }
 
