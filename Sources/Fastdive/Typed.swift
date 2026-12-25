@@ -10,33 +10,73 @@ final class Typed: Caller {
     struct Line: Identifiable {
         let id = UUID()
         let mine: Bool
-        let text: String
+        var text: String
     }
 
     private(set) var lines: [Line] = []
+    /// The last line is an answer still being written: what comes next belongs to it.
+    @ObservationIgnored private var growing = false
 
-    func says(_ text: String) { add(text, mine: false) }
+    /// The engine speaks an answer a sentence at a time while it is written, then hands over
+    /// the whole text when it is done. Pieces join one bubble, and the finished text replaces
+    /// it, instead of the answer showing up a second time under its own pieces.
+    func says(_ text: String) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        if growing, let last = lines.indices.last, !lines[last].mine {
+            lines[last].text = Self.joined(lines[last].text, words)
+        } else {
+            lines.append(Line(mine: false, text: words))
+            growing = true
+        }
+    }
 
     /// It needs a yes or a no.
     func asks(_ question: String, _ detail: String, grave: Bool) {
+        growing = false
         var words = question
         if !detail.isEmpty { words += "\n" + detail }
         words += "\n\nType yes or no."
         add(words, mine: false)
     }
 
-    func ends(_ text: String) { add(text.isEmpty ? "Done." : text, mine: false) }
+    func ends(_ text: String) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if growing, let last = lines.indices.last, !lines[last].mine {
+            growing = false
+            // Finished words take the place of the pieces that led to them.
+            if !words.isEmpty { lines[last].text = words }
+            return
+        }
+        add(words.isEmpty ? "Done." : words, mine: false)
+    }
 
-    func mine(_ text: String) { add(text, mine: true) }
+    func mine(_ text: String) {
+        growing = false
+        add(text, mine: true)
+    }
 
-    func note(_ text: String) { add(text, mine: false) }
+    func note(_ text: String) {
+        growing = false
+        add(text, mine: false)
+    }
 
-    func clear() { lines.removeAll() }
+    func clear() {
+        growing = false
+        lines.removeAll()
+    }
 
     private func add(_ text: String, mine: Bool) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
         lines.append(Line(mine: mine, text: words))
+    }
+
+    /// A space only between two Latin words; Chinese pieces meet without one.
+    private static func joined(_ sofar: String, _ next: String) -> String {
+        guard let a = sofar.last, let b = next.first, a.isASCII, b.isASCII,
+              a.isLetter || a.isNumber || ".,;:!?)]\"".contains(a), b.isLetter || b.isNumber else { return sofar + next }
+        return sofar + " " + next
     }
 }
 
