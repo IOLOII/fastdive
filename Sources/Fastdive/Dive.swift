@@ -60,6 +60,14 @@ final class Dive {
     var formal = UserDefaults.standard.bool(forKey: "formal") { didSet { UserDefaults.standard.set(formal, forKey: "formal") } }
     var show = UserDefaults.standard.bool(forKey: "show") { didSet { UserDefaults.standard.set(show, forKey: "show") } }
     var careful = UserDefaults.standard.bool(forKey: "careful") { didSet { UserDefaults.standard.set(careful, forKey: "careful") } }
+    /// Answers without thinking first. Saves a moment on each reply, at the cost of care on
+    /// long jobs. Off: Claude Code thinks briefly (--effort low) before it answers.
+    var quick = UserDefaults.standard.bool(forKey: "quick") {
+        didSet {
+            UserDefaults.standard.set(quick, forKey: "quick")
+            if quick != oldValue { reconnect() }
+        }
+    }
     /// What it thinks with.
     var brain = UserDefaults.standard.string(forKey: "brain").flatMap(Brain.init) ?? .code {
         didSet {
@@ -689,7 +697,10 @@ final class Dive {
             if let model = claudeModelInUse, let at = args.firstIndex(of: "--model"), at + 1 < args.count {
                 args[at + 1] = model
             }
-            new.start(arguments: args, environment: c.env ?? [:])
+            var env = c.env ?? [:]
+            // Claude Code turns thinking off when its budget is zero.
+            if quick { env["MAX_THINKING_TOKENS"] = "0" }
+            new.start(arguments: args, environment: env)
         case "kill":
             session?.stop()
         case "ready":

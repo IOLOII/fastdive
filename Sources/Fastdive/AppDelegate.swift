@@ -175,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.addItem(.separator())
         add(menu, "Only Show Me How", #selector(showMe), on: dive.show)
         add(menu, "Ask Before Every Action", #selector(careful), on: dive.careful)
+        add(menu, "Answer Without Thinking", #selector(noThinking), on: dive.quick)
         add(menu, "Open at Login", #selector(login), on: SMAppService.mainApp.status == .enabled)
         add(menu, "Setup…", #selector(openSetup))
         menu.addItem(.separator())
@@ -246,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func forget() { dive.forget() }
     @objc private func showMe() { dive.show.toggle() }
     @objc private func careful() { dive.careful.toggle() }
+    @objc private func noThinking() { dive.quick.toggle() }
     @objc private func openSetup() { dive.setUp() }
 
     @objc private func login() {

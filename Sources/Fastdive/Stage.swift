@@ -149,12 +149,14 @@ final class Stage: NSObject {
         let bounds = (NSScreen.screens.first { $0.frame.contains(place) } ?? home).frame
         let at = CGPoint(x: min(max(desired.x, bounds.minX), bounds.maxX - size.width),
                          y: min(max(desired.y, bounds.minY), bounds.maxY - size.height))
-        if companion.frame.origin != at {
-            companion.setFrameOrigin(at)
+        let frame = NSRect(origin: at, size: size)
+        if companion.frame != frame {
+            companion.setFrame(frame, display: true)
         }
         let shift = CGPoint(x: desired.x - at.x, y: desired.y - at.y)
-        if let view, view.frame.origin != shift {
-            view.setFrameOrigin(shift)
+        let inner = NSRect(origin: shift, size: size)
+        if let view, view.frame != inner {
+            view.frame = inner
         }
     }
 
