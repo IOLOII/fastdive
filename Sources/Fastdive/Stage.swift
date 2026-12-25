@@ -46,6 +46,10 @@ final class Stage: NSObject {
     private lazy var home = screen
     /// It has reached its line and holds on to it.
     private var holds = false
+    /// The panel's resting place has been initialized once. Re-seeding `place` on every
+    /// `appear()` makes the mascot jump between its corner and the middle of the screen
+    /// whenever the listening phase flickers.
+    private var placed = false
     /// Seconds that it has sat still in its corner.
     private var still = 0.0
     private let rest = Rest()
@@ -79,7 +83,10 @@ final class Stage: NSObject {
         still = 0
         if link != nil { return }
         let screen = home
-        if !companion.isVisible || companion.alphaValue == 0 { place = dive.resting ? corner : CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
+        if !placed {
+            place = dive.resting ? corner : CGPoint(x: screen.frame.midX, y: screen.frame.midY)
+            placed = true
+        }
         speed = .zero
         side = .below
         let view = NSHostingView(rootView: content)

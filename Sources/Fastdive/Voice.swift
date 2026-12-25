@@ -348,6 +348,8 @@ private final class Utterance {
     /// that the sound has ended, so no words yet does not mean that nothing was said.
     func over(after pause: Double) -> Bool {
         guard spoke else { return Date().timeIntervalSince(start) > patience ?? 0 }
+        // Give the on-device recognizer a moment to produce its first partial words.
+        if Date().timeIntervalSince(start) < 0.6 { return false }
         if Date().timeIntervalSince(sounded) > pause { return true }
         // Only the room still makes a noise.
         return !text.isEmpty && Date().timeIntervalSince(changed) > 2.5

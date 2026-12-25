@@ -45,6 +45,8 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
     private var room: Float = -45
     /// Seconds of voice, which fade fast, so that a key click is not a word.
     private var voice = 0.0
+    /// Time of the last end of an utterance. Room noise must not start a new one at once.
+    private var cooled = 0.0
     private var zeros = 0.0
     private var alive = false
     /// When the last sound came.
@@ -141,6 +143,7 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
         feed = nil
         given = []
         voice = 0
+        cooled = CACurrentMediaTime()
     }
 
     private func give(_ buffer: AVAudioPCMBuffer) {
@@ -198,7 +201,10 @@ final class Ear: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchec
             // While it speaks itself, most of what was heard is its own voice.
             let kept = format.sampleRate * (own ? 0.4 : 1)
             while past.count > 1, past.reduce(0, { $0 + Double($1.frameLength) }) > kept { past.removeFirst() }
-            if voice > 0.1 { startFeeding() }
+            // On macOS 15 the on-device recognizer emits partial results more eagerly than
+            // SpeechAnalyzer, so a short burst of room noise must not reopen an utterance
+            // immediately after the last one ended.
+            if voice > 0.18, CACurrentMediaTime() - cooled > 1.0 { startFeeding() }
         }
     }
 }

@@ -115,7 +115,7 @@ struct SetupView: View {
                 Divider()
                 SpeaksView()
                 Divider()
-                row("Microphone", "To hear its name and what you say. The sound stays on this Mac.", setup.ears) {
+                row("Microphone", "Microphone and on-device speech recognition. The sound stays on this Mac.", setup.ears) {
                     Button("Allow") { Voice.askToListen() }
                 }
                 Divider()
