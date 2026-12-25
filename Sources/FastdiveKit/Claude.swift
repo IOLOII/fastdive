@@ -28,15 +28,48 @@ public enum ClaudeCode {
         return (signedIn ? .ready : .signedOut, path)
     }
 
-    /// The environment kept in the person's own ~/.claude/settings.json, where a proxy or a key
-    /// for Claude Code usually lives. A session here runs with no setting sources, so it has to
-    /// be handed over this way or Claude Code says it is not logged in.
-    static func saved() -> [String: String] {
+    /// The person's own Claude Code settings, ~/.claude/settings.json, where a proxy or a key,
+    /// the model and the list of models to choose from usually live.
+    private static func settings() -> [String: Any] {
         let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
         guard let data = try? Data(contentsOf: file),
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let env = root["env"] as? [String: Any] else { return [:] }
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [:] }
+        return root
+    }
+
+    /// The environment kept in those settings. A session here runs with no setting sources, so
+    /// it has to be handed over this way or Claude Code says it is not logged in.
+    static func saved() -> [String: String] {
+        let env = settings()["env"] as? [String: Any] ?? [:]
         return env.compactMapValues { $0 as? String }
+    }
+
+    /// A model that the person's own Claude Code offers to choose from.
+    public struct Model: Equatable, Sendable, Identifiable {
+        /// What `--model` takes.
+        public let id: String
+        public let label: String
+        public let note: String
+    }
+
+    /// The model Claude Code itself is set to use (`model`, or `env.ANTHROPIC_MODEL`).
+    /// nil when its settings leave the choice to the CLI.
+    public static func savedModel() -> String? {
+        let root = settings()
+        if let model = root["model"] as? String, !model.isEmpty { return model }
+        let env = root["env"] as? [String: Any]
+        return (env?["ANTHROPIC_MODEL"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The models listed in Claude Code's own model picker (`modelPicker.options`).
+    public static func models() -> [Model] {
+        guard let picker = settings()["modelPicker"] as? [String: Any],
+              let options = picker["options"] as? [[String: Any]] else { return [] }
+        return options.compactMap { option in
+            guard let model = option["model"] as? String, !model.isEmpty else { return nil }
+            let label = (option["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? model
+            return Model(id: model, label: label, note: option["description"] as? String ?? "")
+        }
     }
 
     /// The app's own environment, less what belongs to a Claude Code session that started it.

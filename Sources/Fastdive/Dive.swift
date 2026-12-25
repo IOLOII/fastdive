@@ -276,6 +276,22 @@ final class Dive {
     /// The command that signs in, for Terminal.
     var signIn: String { "'\(means ?? "claude")' auth login" }
 
+    /// The model chosen for Claude Code. Empty: follow the model in Claude Code's own settings.
+    var claudeModelChoice: String {
+        get { UserDefaults.standard.string(forKey: "claudeModel") ?? "" }
+        set {
+            let pick = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(pick, forKey: "claudeModel")
+            reconnect()
+        }
+    }
+
+    /// The model that a Claude Code session is started with.
+    var claudeModelInUse: String? {
+        let pick = claudeModelChoice
+        return pick.isEmpty ? ClaudeCode.savedModel() : pick
+    }
+
     /// Starts over with an empty conversation.
     func forget() {
         engine.event("fresh")
@@ -668,10 +684,10 @@ final class Dive {
             new.onClose = { [unowned self] in engine.event("closed", ["why": $0]) }
             session = new
             var args = c.args ?? []
-            // A model of another service on this Mac, for when the usual one cannot be reached.
-            if let other = UserDefaults.standard.string(forKey: "model"), !other.isEmpty,
-               let at = args.firstIndex(of: "--model"), at + 1 < args.count {
-                args[at + 1] = other
+            // The model chosen in Setup or the menu, or the one Claude Code is set to in its own
+            // settings. Without either, the engine's built-in model stays.
+            if let model = claudeModelInUse, let at = args.firstIndex(of: "--model"), at + 1 < args.count {
+                args[at + 1] = model
             }
             new.start(arguments: args, environment: c.env ?? [:])
         case "kill":

@@ -210,6 +210,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         for brain in Brain.allCases {
             add(menu, brain.name, #selector(think), on: dive.brain == brain).representedObject = brain
         }
+        // The models that the person's own Claude Code offers, so another one is a click away
+        // when the one in its settings cannot be reached.
+        if dive.brain == .code {
+            menu.addItem(.separator())
+            let saved = ClaudeCode.savedModel()
+            let follow = add(menu, saved.map { "Model: Claude Code setting — \($0)" } ?? "Model: Claude Code default", #selector(chooseModel), on: dive.claudeModelChoice.isEmpty)
+            follow.representedObject = ""
+            for option in ClaudeCode.models() {
+                let item = add(menu, "\(option.label)  ·  \(option.id)", #selector(chooseModel), on: dive.claudeModelChoice == option.id)
+                item.representedObject = option.id
+            }
+        }
         return menu
     }
 
@@ -217,6 +229,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let brain = item.representedObject as? Brain else { return }
         setup.think(with: brain)
         if brain.lacksKey { dive.setUp() }
+    }
+
+    @objc private func chooseModel(_ item: NSMenuItem) {
+        dive.claudeModelChoice = item.representedObject as? String ?? ""
     }
 
     @objc private func always() { dive.always.toggle() }
